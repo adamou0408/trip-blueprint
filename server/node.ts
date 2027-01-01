@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import pg from 'pg'
+import { claude } from './brain'
 import { handle, MAX_BODY, type Env } from './index'
 import { migrate, postgres, type Borrow } from './pg'
 
@@ -31,7 +32,7 @@ await migrate(borrow, readdirSync('migrations').filter((n) => n.endsWith('.sql')
 
 // 啟動時就把畫面檔讀進來：只送得出這些檔案
 const files = new Map(readdirSync('dist', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { const p = join(f.parentPath, f.name); return [p.slice('dist'.length).replaceAll('\\', '/'), readFileSync(p)] }))
-const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE }
+const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE, ...(process.env.ANTHROPIC_API_KEY ? { AI: claude(process.env.ANTHROPIC_API_KEY) } : {}) }
 
 const server = createServer(async (q, s) => {
   try {
