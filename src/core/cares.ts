@@ -1,5 +1,6 @@
 import data from '../data/facts.json'
-import { HOME_PASSPORT, knownEntry } from './entry'
+import safety from '../data/safety.json'
+import { entryKey, HOME_PASSPORT, knownEntry } from './entry'
 import { FESTIVALS } from './festivals'
 import type { Place } from './places'
 import { addDays } from './road'
@@ -31,6 +32,13 @@ export type CareTrip = Pick<Trip, 'members' | 'days' | 'wishes' | 'start' | 'mon
 export interface Case { t: CareTrip; range: Range | null; cheapest: number }
 
 const at = (title: string, url: string): Source => ({ title, url, checkedAt: data.checkedAt })
+/** 安全和就醫：官方來源，逐國查過。tone 是 unknown 的是查了但沒查完整。多洛米蒂沒有自己的就看義大利。 */
+interface Checked { tone: Look['state']; text: string; sources: [string, string][] }
+export interface Alert { by: string; level: Place['safety']; updated: string; region?: string; sources: [string, string][] }
+const own = <T>(all: object, place: string): T | undefined => (all as Record<string, T>)[place] ?? (all as Record<string, T>)[entryKey(place)]
+const first = (x: { sources: [string, string][] }): Source => ({ title: x.sources[0]![0], url: x.sources[0]![1], checkedAt: safety.checkedAt })
+const told = (x: Checked | undefined, note = ''): Look => (x ? { state: x.tone, text: x.text + note, src: first(x) } : NONE)
+export const alertOf = (place: string) => own<Alert>(safety.alert, place)
 const climate = data.climate as Record<string, { city: string; url: string; high: number[]; low: number[]; rain: number[]; wet: number[] }>
 export interface Weather { city: string; month: number; high: number; low: number; rain: number; wet: number; src: Source }
 export function climateOf(place: string, month: number | null): Weather | null {
@@ -92,7 +100,15 @@ const RULE: Partial<Record<Care, (p: Place, c: Case) => Look>> = {
   connect: (p) => (p.id === 'switzerland' ? yes('沒查到直飛，要轉機') : NONE),
   licence: (p) => (p.id === 'japan' ? yes('要帶駕照的日文譯本', at('東京警視廳：台灣駕照', 'https://www.keishicho.metro.tokyo.lg.jp/multilingual/other/taiwanese/index.files/gaikokumenkyo_taiwan.pdf')) : NONE),
   budget: (_p, { t, range, cheapest }) => (!range ? { state: 'unknown', text: '花費資料不足' } : t.cap ? (range[0] > t.cap ? yes('最低也超過預算') : range[1] > t.cap ? yes('可能超過預算') : no('在預算內')) : range[0] > cheapest * 2 ? yes(`最低 ${wan(range[0])}，比最省的貴兩倍以上`) : no('還沒設預算')),
-  alert: (p) => (p.safety === 'orange' || p.safety === 'yellow' ? yes(`外交部警示：${p.safetyNote}`) : no('外交部灰色，一般提醒')),
+  alert: (p) => {
+    const a = alertOf(p.id)
+    if (!a) return NONE
+    const word = { home: '本國', grey: '灰色', yellow: '黃色', orange: '橙色' }[a.level], src = first(a)
+    return a.level === 'orange' || a.level === 'yellow' ? yes(`${a.by}警示：${word}${a.region ? `，${a.region}` : ''}`, src) : a.region ? soft(`${a.by}${word}，但${a.region}`, src) : no(`${a.by}${word}，一般提醒`, src)
+  },
+  crime: (p) => told(own<Checked>(safety.crime, p.id)),
+  doctor: (p) => { const d = own<Checked & { ambulance: string; police: string }>(safety.doctor, p.id); return told(d, d && `（救護車 ${d.ambulance}，報警 ${d.police}）`) },
+  lasttrain: (p) => { const l = own<Checked & { where: string }>(safety.lasttrain, p.id); return told(l, l && `（${l.where}）`) },
   visa: (p, { t }) => {
     const k = knownEntry(p.id), home = (t.passport ?? HOME_PASSPORT) === HOME_PASSPORT
     return !home ? NONE : p.entry === 'apply' ? yes(p.entryNote, k?.sources[0]) : k ? no(k.rule.todo ? `${k.rule.visa}，${k.rule.todo}` : k.rule.visa, k.sources[0]) : { state: 'unknown', text: '沒找到官方規定' }
