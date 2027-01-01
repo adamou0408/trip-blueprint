@@ -84,7 +84,7 @@ try {
     await noOverflow('路線'); await shot('2路線'); await tap(btn('下一步'))
     await page.getByText('每個人需要什麼').waitFor()
     await shot('2需求前')
-    await tap(btn('大人 1走不久'))
+    await tap(page.locator('.needs .who').first()); await tap(btn('大人 1走不久'))
     await done('3需求')
     // 一段一段：AI 找選項、選一個、去訂、貼確認信
     await tap(btn('AI 幫我找選項')); await btn('選這個').first().waitFor(); await noOverflow('選項'); await shot('4選項')

@@ -200,10 +200,10 @@ export function Needs({ trip, edit }: P) {
   const guess = trip.members.some((m) => m.guessed?.length)
   return <>
     <Card title="每個人需要什麼" icon="needs" cls="needs">
-      <p class="hint">沒有就不用點。{guess && '虛線是先幫你猜的，不對再點掉'}</p>
+      <p class="hint">{guess ? '虛線是先幫你猜的，不對就點掉' : '沒有特別需要就不用管'}</p>
       {trip.members.map((m) => { const more = m.needs.filter((x) => !NEEDS.some(([k]) => k === x)), put = (x: string) => act('member.update', { member: m.id, needs: m.needs.includes(x) ? m.needs.filter((y) => y !== x) : [...m.needs, x] }); return <section key={m.id} class="one">
-        <button class="who" aria-expanded={who === m.id} onClick={() => setWho(who === m.id ? null : m.id)}><Icon n={m.age} size={26} /><b>{m.name}</b><small>{m.needs.length ? '改名、補充' : '沒有特別需求'}</small></button>
-        <fieldset disabled={!edit} aria-label={m.name}>{NEEDS.map(([k, t, i]) => <button key={k} aria-pressed={m.needs.includes(k)} aria-label={`${m.name}${k}${m.guessed?.includes(k) ? '，猜的' : ''}`} class={m.guessed?.includes(k) ? 'guess' : ''} onClick={() => put(k)}><Icon n={i} size={22} />{t}</button>)}</fieldset>
+        <button class="who" aria-expanded={who === m.id} onClick={() => setWho(who === m.id ? null : m.id)}><Icon n={m.age} size={26} /><b>{m.name}</b><small>{who === m.id ? '好了' : '加需求'}</small></button>
+        {(who === m.id || NEEDS.some(([k]) => m.needs.includes(k))) && <fieldset disabled={!edit} aria-label={m.name}>{NEEDS.filter(([k]) => who === m.id || m.needs.includes(k)).map(([k, t, i]) => <button key={k} aria-pressed={m.needs.includes(k)} aria-label={`${m.name}${k}${m.guessed?.includes(k) ? '，猜的' : ''}`} class={m.guessed?.includes(k) ? 'guess' : ''} onClick={() => put(k)}><Icon n={i} size={22} />{t}</button>)}</fieldset>}
         {(who === m.id || more.length > 0) && <div class="detail">{more.length > 0 && <div class="chips">{more.map((x) => <button key={x} aria-pressed disabled={!edit} onClick={() => put(x)}>{x}</button>)}</div>}
           {who === m.id && edit && <><input class="name" aria-label={`${m.name}的稱呼`} maxLength={60} value={m.name} onChange={(e) => act('member.update', { member: m.id, name: e.currentTarget.value.trim() || m.name })} /><AddLine label={`補充${m.name}的需求`} draft={`need${m.id}`} placeholder="還有什麼要注意" onAdd={(x) => m.needs.includes(x) || put(x)} /><p class="fine">用稱呼就好，不要填證件號碼。</p></>}</div>}
       </section> })}
@@ -217,7 +217,7 @@ const TONES = ['var(--sea)', 'var(--coral)', 'var(--violet)', 'var(--leaf)', 'va
 const VERDICT = { ok: ['夠用', 'ok'], tight: ['可能超過', 'mid'], over: ['最低也超過', 'bad'] } as const
 export function Money({ trip, edit = false, cap = false }: { trip: Trip; edit?: boolean; cap?: boolean }) {
   const b = query<ReturnType<typeof budget>>(trip, 'trip.budget')
-  if (!b.range[1]) return <Card title="花多少" icon="coin"><p class="hint">選好地方就會估</p></Card>
+  if (!b.range[1]) return <Card title="花多少" icon="coin"><p class="hint">{trip.stops.length ? '有一站還沒有花費資料，先不估' : '選好地方就會估'}</p></Card>
   const max = Math.max(b.cap ?? 0, ...b.history.map((h) => h.range[1]), b.range[1])
   return (
     <Card title="花多少" icon="coin">
