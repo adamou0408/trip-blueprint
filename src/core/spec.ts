@@ -1,3 +1,4 @@
+import { chosenOf, fresh, OFFER_BASIS, slotsOf } from './book'
 import { CARE, CARES, unknownOf } from './cares'
 import { entryPlaces } from './entry'
 import { placeOf } from './places'
@@ -46,8 +47,15 @@ export function fieldsOf(t: Trip): Field[] {
       format: `一個選項一件事，key 用這些：${todo.map((k) => `${k}（${CARE[k].name}）`).join('、') || '都有了'}。tone 用 warn（要注意）或 good（查過沒事），text 30 個字內${m ? `，照 ${m} 月查` : ''}。查不到的不要交`,
       fits: (c) => input(c).place === p && !!factName(String(input(c).key)),
     } }),
+    // 知道日期就一段一段查，不然只能問大概的總額
+    ...(t.start ? slotsOf(t).map((s): Field => ({
+      id: `offer:${s.id}`, station: 'book', name: s.kind === 'stay' ? s.name : `${s.name} ${s.round ? '來回' : '怎麼去'}`, purpose: '選一個去訂，預算才準', source: true, who: 'look', actions: ['offer.add'], pick: 'one',
+      format: `slot 填 ${s.id}，${s.from}${s.to === s.from ? '' : ` 到 ${s.to}`}。給兩三個差別清楚的選項：price 是全部 ${t.members.length} 人的台幣總額（查不到填 null），mins 是路上幾分鐘，refund 填 free 或 no，until 是免費取消到哪一天，note 一句話寫${s.kind === 'stay' ? '離車站多遠、適不適合小孩和長輩' : '幾點到、累不累'}，url 是可以訂的那一頁。不要放訂位代號和姓名`,
+      fits: (c) => input(c).slot === s.id,
+    })) : [
     cost('move', '交通花費', `全部人來回和當地交通的總額（台幣，低到高），給兩三種走法比較`),
     cost('stay', '住宿花費', '全部晚數的總額（台幣，低到高），給兩三個地區或住宿比較，寫離車站多遠、適不適合小孩'),
+    ]),
     { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方，查到就填公休 closed（0 是星期日；天天開填空陣列）和位置 at（緯度、經度）。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
   ]
@@ -58,12 +66,15 @@ const gaps = (t: Trip, place: string) => unknownOf(placeOf(place), {}, { t, rang
 export const factName = (key: string): { name: string; monthly?: true } | null => (CARES.includes(key as Care) ? CARE[key as Care] : null)
 /** 大概要幾個景點才排得滿。 */
 export const spotGoal = (t: Trip) => Math.max(2, Math.ceil((t.days - 2) / 2) + 1)
+/** 人自己填了總額，就不再一段一段催。 */
+const slotDone = (t: Trip, k?: 'move' | 'stay') => { const c = k && t.costs[k]; return !!c && c.status !== 'estimate' && c.basis !== OFFER_BASIS }
 function filled(t: Trip, id: string): boolean | 'estimate' {
   if (id === 'where') return t.stops.length > 0
   // 有人改過人數或天數才算；一開始的兩個大人五天只是預設
   if (id === 'people') return t.log.some((l) => l.action === 'trip.setBasics') || t.steps.needs.status === 'done' || !!t.from?.length
   if (id === 'when') return !!t.start
   if (id === 'move' || id === 'stay') { const s = t.costs[id]?.status; return s === 'estimate' ? 'estimate' : !!s }
+  if (id.startsWith('offer:')) { const s = slotsOf(t).find((x) => x.id === id.slice(6)), o = s && chosenOf(t, s.id); if (o && fresh(o, s)) return true; return slotDone(t, s?.kind) }
   if (id === 'spots') return t.spots.length >= spotGoal(t)
   if (id === 'plan') return t.plan.length === t.days
   if (id.startsWith('facts:')) return !gaps(t, id.slice(6)).length

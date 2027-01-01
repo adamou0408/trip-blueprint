@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
+import { linksOf, noCodes, readReceipt, slotsOf } from '../src/core/book'
 import { findCity } from '../src/core/cities'
 import { CARE, CARE_CAT, CARES, hoursApart } from '../src/core/cares'
 import { compare, estimate } from '../src/core/estimate'
@@ -96,7 +97,7 @@ describe('安全感', () => {
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
       ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { watch: { nap: 'must', walk: 'off' }, maxHours: 4 }], ['fact.set', { place: 'japan', key: 'air', tone: 'good', text: '沒有燒田' }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
-      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['stops.add', { place: 'italy', name: '羅馬' }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
+      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['stops.add', { place: 'italy', name: '羅馬' }], ['offer.add', { slot: 'go', title: '早班', price: 30000, pick: true }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
       const back = run(run(full, name, input), 'trip.undo')
@@ -456,5 +457,48 @@ describe('去哪裡：一步做完，可以跑很多站', () => {
     const old = { ...jp, template: 1, steps: { ...jp.steps, route: { status: 'done' as const } } }
     expect(statusOf(old).stations.map((s) => s.name)).toEqual(['去哪裡', '同行需求', '交通與住宿', '景點取捨', '每日行程', '出門前確認'])
     expect(run(old, 'station.confirm', { station: 'route' }).steps.pick.status).toBe('done')
+  })
+})
+
+describe('交通和住宿：一段一段比，去外面訂，再記回來', () => {
+  const base = run(run(run(createTrip({}, P), 'trip.setBasics', { days: 6, kid: 1 }), 'place.choose', { place: 'japan' }), 'stops.set', { stops: [{ place: 'japan', name: '東京', nights: 3 }, { place: 'japan', name: '京都', nights: 2 }] })
+  const t = run(base, 'trip.setStart', { start: '2027-04-02' }), [go, s1, leg, s2, home] = slotsOf(t)
+  const pick = (x: Trip, slot: string, price: number, o: object = {}) => run(x, 'offer.add', { slot, title: `選項${price}`, price, pick: true, ...o })
+  const id = (x: Trip, slot: string) => x.offers.find((o) => o.slot === slot && o.state !== 'idea')!.id
+  it('路線算得出要訂哪幾段；同一個地方進出就是來回', () => {
+    expect(slotsOf(t).map((s) => [s.kind, s.from, s.to])).toEqual([['move', '2027-04-02', '2027-04-02'], ['stay', '2027-04-02', '2027-04-05'], ['move', '2027-04-05', '2027-04-05'], ['stay', '2027-04-05', '2027-04-07'], ['move', '2027-04-07', '2027-04-07']])
+    expect(slotsOf(run(t, 'stops.set', { stops: [{ place: 'japan', name: '東京', nights: 5 }] }))[0]).toMatchObject({ round: true, to: '2027-04-07' })
+  })
+  it('去訂的連結帶日期和人數，不帶姓名', () => {
+    const u = linksOf(t, s1!)[0]!; expect(u.url).toContain('checkin=2027-04-02&checkout=2027-04-05&group_adults=2'); expect(u.note).toContain('1 個小孩')
+    expect(decodeURIComponent(linksOf(t, go!)[0]!.url)).toContain('from Taipei to 東京 on 2027-04-02')
+  })
+  it('查到的蓋過估計，沒查的繼續估；全部訂好就是已訂；示範的不算', () => {
+    const est = t.costs.stay!.range, a = pick(t, s1!.id, 20000)
+    expect(a.costs.stay).toMatchObject({ status: 'estimate' }); expect(Math.abs(a.costs.stay!.range[0] - 20000 - est[0] * 0.4)).toBeLessThan(100)
+    const b = pick(a, s2!.id, 15000); expect(b.costs.stay).toMatchObject({ range: [35000, 35000], status: 'checked' })
+    const c = run(run(b, 'offer.book', { id: id(b, s1!.id), price: 21000, refund: 'free', until: '2027-03-20' }), 'offer.book', { id: id(b, s2!.id), price: 15000 })
+    expect(c.costs.stay).toMatchObject({ range: [36000, 36000], status: 'booked' }); expect(c.deadlines).toMatchObject([{ date: '2027-03-20' }])
+    expect(run(c, 'offer.drop', { id: id(c, s1!.id) }).deadlines).toEqual([])
+    expect(pick(t, s1!.id, 1, { sim: true }).costs.stay).toEqual(t.costs.stay)
+    expect(run(t, 'trip.setBasics', { days: 6, kid: 0 }).costs.stay!.range[0]).toBeLessThan(est[0])
+  })
+  it('一段只選一個，沒選的留著；訂好的不會被默默換掉；改日期就要重查', () => {
+    const a = pick(pick(t, leg!.id, 3000), leg!.id, 2000); expect(a.offers.map((o) => o.state)).toEqual(['idea', 'picked'])
+    const b = run(a, 'offer.book', { id: id(a, leg!.id), price: 2000 }); expect(code(() => pick(b, leg!.id, 1))).toBe('blocked')
+    const moved = run(pick(t, s1!.id, 20000), 'trip.setStart', { start: '2027-04-09' }); expect(moved.costs.stay).toEqual(t.costs.stay)
+    expect(code(() => run(moved, 'offer.pick', { id: id(moved, s1!.id) }))).toBe('stale')
+    for (const [name, input] of [['offer.pick', { id: a.offers[0]!.id }], ['offer.book', { id: a.offers[1]!.id, price: 5, refund: 'free', until: '2027-03-01' }], ['offer.drop', { id: a.offers[1]!.id }]] as const) expect([name, strip(run(run(a, name, input), 'trip.undo'))]).toEqual([name, strip(a)])
+  })
+  it('確認信讀得出金額、取消期限、日期對不對；讀不到就空著，外幣不換算', () => {
+    const r = readReceipt('訂單編號：8823910457\nHotel Sakura\n入住 2027年4月2日 退房 2027年4月5日\n房費 TWD 18,000\n總金額 TWD 19,800\n2027年3月25日 前可免費取消', s1!)
+    expect(r).toEqual({ price: 19800, other: '', refund: 'free', until: '2027-03-25', dates: true })
+    expect(readReceipt('Check-in: 9 Apr 2027\nTotal: JPY 45,000\nNon-refundable', s1!)).toEqual({ price: null, other: 'JPY 45,000', refund: 'no', until: '', dates: false })
+    expect(readReceipt('謝謝你的預訂', s1!)).toEqual({ price: null, other: '', refund: '', until: '', dates: null })
+  })
+  it('訂位代號和護照號碼不留下來，航班號碼留著；分享版不帶訂單', () => {
+    expect(noCodes('BR198 早上 9:30')).toBe('BR198 早上 9:30')
+    for (const x of ['訂位代號 X7K2PQ', '確認碼：ABCDEF', '訂單 8823910457', '護照 312345678']) expect(noCodes(x)).toContain('（不存）')
+    expect(JSON.stringify(shareOf(pick(t, home!.id, 7777, { title: '晚班' }), true))).not.toContain('晚班')
   })
 })

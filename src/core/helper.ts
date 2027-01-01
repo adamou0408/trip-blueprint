@@ -1,3 +1,4 @@
+import { demoOffers, slotsOf } from './book'
 import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
 import { placeOf } from './places'
@@ -25,6 +26,10 @@ export function fillDrafts(t: Trip): DraftIn[] {
     field: 'spots', title: '可以去的地方', why: `從範例「${from!.name}」挑的，還沒查開放時間`,
     options: picks.map((s) => ({ label: s.name, note: s.rain ? '下雨也能去' : '', calls: [{ name: 'spot.add', input: { name: s.name, kind: 'must', rain: s.rain, note: '範例挑的，開放時間還沒查' } }], sources: [] })),
   })
+  for (const s of slotsOf(t)) if (todo.has(`offer:${s.id}`)) out.push({
+    field: `offer:${s.id}`, title: s.name, why: '示範的選項和價格，不是真的查到的',
+    options: demoOffers(t, s).map((o) => ({ label: o.title, note: o.note ?? '', calls: [{ name: 'offer.add', input: o }], sources: [] })),
+  })
   if (todo.has('plan') && !t.plan.length && t.days > 1) {
     const extra = todo.has('spots') ? picks.map((s, i): Spot => ({ id: `x${i}`, name: s.name, type: 'sight', kind: 'must', rain: s.rain, note: '' })) : []
     let n = 0
@@ -35,7 +40,7 @@ export function fillDrafts(t: Trip): DraftIn[] {
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }
-  return out
+  return out.slice(0, 20)
 }
 /** 範例要真的去同一個城市才算，不然去東京會拿到沖繩的景點。 */
 function near(t: Trip, stops: [string, string, number][]) {

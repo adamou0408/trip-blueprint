@@ -11,7 +11,7 @@ import { findCity, whereIs, type City } from '../core/cities'
 import { entryKey } from '../core/entry'
 import { kmApart } from '../core/review'
 import type { budget } from '../core/status'
-import { checksFor, dueOf, isMust, OPEN_STATIONS, prepChecks, templateOf } from '../core/template'
+import { checksFor, dueOf, isMust, OPEN_STATIONS, prepChecks, stationName, templateOf } from '../core/template'
 import type { Age, Care, CareCat, CostKey, Day, DayKind, Item, Stop, Trip, Wish } from '../core/types'
 import type { Finding } from '../core/review'
 import { EntryCards } from './desk'
@@ -19,6 +19,7 @@ import { Icon, Scene, WishArt } from './art'
 import { Discuss, openTalks } from './discuss'
 import { WorldMap } from './map'
 import { Breakdown, Split } from './money'
+import { Slots } from './book'
 import { act, myId, query, toast, useStore } from './store'
 import { AddLine, Bar, Card, Checks, COST_COLOR, Fold, guess, mapsLink, span, Stepper, wan } from './ui'
 
@@ -208,11 +209,10 @@ export function Money({ trip, edit = false, cap = false }: { trip: Trip; edit?: 
   const b = query<ReturnType<typeof budget>>(trip, 'trip.budget')
   if (!b.range[1]) return <Card title="花多少" icon="coin"><p class="hint">選好地方就會估</p></Card>
   const max = Math.max(b.cap ?? 0, ...b.history.map((h) => h.range[1]), b.range[1])
-  const names = Object.fromEntries(templateOf(trip.template).stations.map((s) => [s.id, s.name]))
   return (
     <Card title="花多少" icon="coin">
       <p class="cost big"><b>{span(b.range)}</b> 元{b.verdict && <em class={VERDICT[b.verdict][1]}>{VERDICT[b.verdict][0]}</em>}</p>
-      <div class="funnel">{b.history.slice(-4).map((h, i, a) => <div key={h.at + i}><span>{names[h.station]}</span><Bar r={h.range} max={max} mark={b.cap} color={i === a.length - 1 ? 'var(--sea)' : 'var(--line2)'} /></div>)}</div>
+      <div class="funnel">{b.history.slice(-4).map((h, i, a) => <div key={h.at + i}><span>{stationName(trip.template, h.station)}</span><Bar r={h.range} max={max} mark={b.cap} color={i === a.length - 1 ? 'var(--sea)' : 'var(--line2)'} /></div>)}</div>
       {cap && <label class="field"><span>上限，可不填</span><input type="number" inputMode="numeric" min={0} step={1000} disabled={!edit} value={trip.cap ?? ''} onChange={(e) => act('cap.set', { cap: e.currentTarget.value === '' ? null : +e.currentTarget.value })} /></label>}
       {b.planned > 0 && <p class="hint">行程排出 {wan(b.planned)} 元</p>}
       <details class="more"><summary>食衣住行各多少<Icon n="next" size={18} /></summary><Breakdown trip={trip} edit={edit} /></details>
@@ -236,8 +236,8 @@ function CostForm({ trip, k, edit }: P & { k: CostKey }) {
 export function Book({ trip, edit }: P) {
   const [d, setD] = useState('')
   return <>
-    <Card title="最大的兩筆" icon="book"><CostForm trip={trip} edit={edit} k="move" /><CostForm trip={trip} edit={edit} k="stay" /></Card>
-    <Fold title="其他花費，有查到再填" icon="coin">{(['food', 'wear', 'ticket', 'other'] as CostKey[]).map((k) => <CostForm key={k} trip={trip} edit={edit} k={k} />)}</Fold>
+    <Slots trip={trip} edit={edit} />
+    <Fold title="直接填總額" icon="coin">{(['move', 'stay', 'food', 'wear', 'ticket', 'other'] as CostKey[]).map((k) => <CostForm key={k} trip={trip} edit={edit} k={k} />)}</Fold>
     <Money trip={trip} edit={edit} />
     <Card title="期限" icon="bell">
       {trip.deadlines.map((x) => <div class="due" key={x.id}><time>{x.date.slice(5).replace('-', '/')}</time><span>{x.title}{x.ifMissed && <small>錯過：{x.ifMissed}</small>}</span>{edit && <button aria-label={`拿掉${x.title}`} onClick={() => act('deadline.remove', { id: x.id })}><Icon n="close" /></button>}</div>)}
