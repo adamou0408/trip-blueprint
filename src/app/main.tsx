@@ -12,10 +12,10 @@ import { Icon, Scene } from './art'
 import { Family, People } from './family'
 import { Hopes } from './hopes'
 import { Road } from './road'
-import { Habits, Share, SharedPage } from './share'
+import { Habits, SendLink, Share, SharedPage } from './share'
 import { Book, Daily, Gate, Needs, Pick, Ready, Route, Sights } from './stations'
 import { Chat } from './chat'
-import { code, setCode } from './cloud'
+import { code, setCode, who } from './cloud'
 import { act, deleteTrip, exportTrip, lookOf, newTrip, openExample, openTrip, query, setAs, startFestival, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
@@ -99,6 +99,7 @@ function History({ trip, close, edit }: { trip: Trip; close: () => void; edit: b
 }
 function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
   const [pass, setPass] = useState(code())
+  const fakes = SIMULATED.filter((x) => !(x.local && cloud && pass))
   return <>
     <header class="welcome"><Scene kind="sea" seed="home" /><h1>旅行藍圖</h1><p>第一次去，也能放心出門</p></header>
     <button class="primary wide big" onClick={() => void newTrip()}><Icon n="plus" size={28} />開始一趟旅行</button>
@@ -107,7 +108,7 @@ function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
     {trips.length > 0 && <><h2>我的旅行</h2><div class="tiles">{trips.map((t) => <button key={t.id} onClick={() => openTrip(t.id)}><Scene kind={sceneOf(t)} seed={t.id} look={lookOf(t)} /><b>{t.name}</b><small>{t.days} 天，{t.members.length} 人</small></button>)}</div></>}
     <h2>看範例</h2><div class="tiles">{EXAMPLES.map((e) => <button key={e.id} onClick={() => openExample(e.id)}><Scene kind={placeOf(e.stops[Math.floor((e.stops.length - 1) / 2)]![0]).scene} seed={e.id} /><b>{e.name}</b><small>{e.party.reduce((a, b) => a + b, 0)} 人，虛構</small></button>)}</div>
     <Habits />
-    <Fold title={`還在模擬的 ${SIMULATED.length} 樣`} icon="hint"><ul class="fakes">{SIMULATED.map((x) => <li key={x.what}><b>{x.what}</b><span>{x.now}</span><small>之後：{x.real}</small></li>)}</ul></Fold>
+    <Fold title={`還在模擬的 ${fakes.length} 樣`} icon="hint"><ul class="fakes">{fakes.map((x) => <li key={x.what}><b>{x.what}</b><span>{x.now}</span><small>之後：{x.real}</small></li>)}</ul></Fold>
   </>
 }
 function App() {
@@ -118,17 +119,20 @@ function App() {
   const [tab, setTab] = useState<Tab>('plan')
   const me = trip?.members.find((m) => m.id === s.as)
   const edit = !me
+  /** 真的用家人的連結打開，不是模擬 */
+  const guest = !!me && !!trip && who(trip.id) === me.id
   useEffect(() => { setAt(null); setTab('plan') }, [s.current])
   const first = useRef(true)
   useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); document.querySelector<HTMLElement>('h1[tabindex]')?.focus({ preventScroll: true }) }, [at, s.current, s.as, !s.shared])
   if (s.shared) return <><main><SharedPage x={s.shared} /></main><p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p></>
   return <>
-    {trip && <div class="top"><button aria-label="返回" onClick={() => (me ? setAs(null) : at ? setAt(null) : tab !== 'plan' ? setTab('plan') : openTrip(null))}><Icon n="back" /></button>
-      {me ? <button class="whose" onClick={() => setAs(null)}><Icon n="phone" />{me.name}的手機（模擬），關掉</button> : <b>{at || tab !== 'plan' ? trip.name : ''}</b>}
+    {trip && <div class="top"><button aria-label="返回" onClick={() => (guest ? openTrip(null) : me ? setAs(null) : at ? setAt(null) : tab !== 'plan' ? setTab('plan') : openTrip(null))}><Icon n="back" /></button>
+      {guest ? <b>{me.name}</b> : me ? <button class="whose" onClick={() => setAs(null)}><Icon n="phone" />{me.name}的手機（模擬），關掉</button> : <b>{at || tab !== 'plan' ? trip.name : ''}</b>}
       {!me && <button aria-label="改過什麼" onClick={() => setLog(true)}><Icon n="log" /></button>}</div>}
     {s.waiting > 0 && <p class="warn" role="status"><Icon n="cloud" />{s.waiting} 個修改還沒傳上去，連上網會自動傳</p>}
     {s.unsaved && <p class="warn" role="alert"><Icon n="alert" />手機空間不足，剛才的修改沒有存到。先匯出行程。</p>}
     <main>{!trip ? <Home trips={s.trips} cloud={s.cloud} /> : me ? <Family key={me.id} trip={trip} me={me} /> : at ? <StationView key={at} trip={trip} id={at} edit={edit} go={setAt} /> : <TripHome key={trip.id} trip={trip} go={setAt} edit={edit} tab={tab} setTab={setTab} />}</main>
+    {s.link && <SendLink {...s.link} />}
     {log && trip && <History trip={trip} edit={edit} close={() => setLog(false)} />}
     <p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p>
   </>

@@ -22,14 +22,20 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   try { const v = JSON.parse(text || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* 下面回報 */ }
   throw new Http(400, 'invalid', '內容格式不對')
 }
+const bearer = (req: Request) => req.headers.get('authorization')?.match(/^Bearer ([\w-]{20,100})$/)?.[1]
+const newToken = () => `${crypto.randomUUID()}${crypto.randomUUID()}`
 /** 沒有鑰匙、鑰匙不對、行程不存在，都回一樣的答案。 */
 async function enter(req: Request, env: Env, id: string): Promise<{ actor: Actor; trip: Trip }> {
-  const token = req.headers.get('authorization')?.match(/^Bearer ([\w-]{20,100})$/)?.[1]
-  const a = token && await env.DB.prepare('SELECT actor_id, name, role FROM access WHERE token_hash = ? AND trip_id = ?').bind(await sha(token), id).first<{ actor_id: string; name: string; role: Role }>()
+  const token = bearer(req)
+  const a = token && await env.DB.prepare('SELECT actor_id, name, role, created_at FROM access WHERE token_hash = ? AND trip_id = ?').bind(await sha(token), id).first<{ actor_id: string; name: string; role: Role; created_at: string }>()
   const row = a && await env.DB.prepare('SELECT data, version FROM trips WHERE id = ?').bind(id).first<{ data: string; version: number }>()
   if (!a || !row) throw new Http(404, 'not_found', '找不到這趟旅行')
+  const data = upgrade(JSON.parse(row.data))
+  // 家人的連結要還在邀請名單上，而且是邀請之後發的；被收回或拿掉就打不開
+  const since = data.invited[a.actor_id], who = data.members.find((m) => m.id === a.actor_id)
+  if (a.role !== 'planner' && !(who && since && a.created_at >= since)) throw new Http(404, 'not_found', '找不到這趟旅行')
   const log = await env.DB.prepare('SELECT entry FROM trip_log WHERE trip_id = ? AND version <= ? ORDER BY version').bind(id, row.version).all<{ entry: string }>()
-  return { actor: { id: a.actor_id, name: a.name, role: a.role }, trip: upgrade({ ...JSON.parse(row.data), version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) }) }
+  return { actor: { id: a.actor_id, name: who?.name ?? a.name, role: a.role }, trip: { ...data, version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) } }
 }
 const bare = ({ log: _l, version: _v, ...t }: Trip) => JSON.stringify(t)
 
@@ -42,7 +48,7 @@ async function create(req: Request, env: Env) {
   const c = ctx({ id: 'owner', name: '規劃者', role: 'planner' })
   const made = createTrip({ name: typeof name === 'string' ? name.slice(0, 60) : '' }, c)
   const trip = { ...made, id: crypto.randomUUID() }
-  const token = `${crypto.randomUUID()}${crypto.randomUUID()}`
+  const token = newToken()
   const at = c.now(), me = trip.members[0]!
   await env.DB.batch([
     env.DB.prepare('INSERT INTO trips (id, version, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').bind(trip.id, trip.version, bare(trip), at, at),
@@ -51,6 +57,19 @@ async function create(req: Request, env: Env) {
   ])
   return json({ trip, token }, 201)
 }
+/** 存下新版本；別人剛好先存了就回 false，什麼都不會寫進去。 */
+async function save(env: Env, was: Trip, next: Trip, also: Stmt[] = []): Promise<boolean> {
+  const added = next.log.slice(was.log.length)
+  try {
+    await env.DB.batch([
+      ...added.map((e, i) => env.DB.prepare('INSERT INTO trip_log (trip_id, version, entry) VALUES (?, ?, ?)').bind(was.id, was.version + 1 + i, JSON.stringify(e))),
+      ...(added.length ? [env.DB.prepare('UPDATE trips SET version = ?, data = ?, updated_at = ? WHERE id = ? AND version = ?').bind(next.version, bare(next), added.at(-1)!.at, was.id, was.version)] : []),
+      ...also,
+    ])
+    return true
+  } catch (e) { if (/UNIQUE|PRIMARY KEY/i.test(String(e))) return false; throw e }
+}
+const busy = () => new ActionError('stale', '大家同時在改，請再試一次')
 /** 執行一個功能。別人剛好同時改，就用最新的行程再試。 */
 async function act(req: Request, env: Env, id: string, ai: boolean) {
   const { name, input, seed, calls, version } = await body(req)
@@ -64,25 +83,50 @@ async function act(req: Request, env: Env, id: string, ai: boolean) {
     // AI 的提案由人確認過才會送到這裡；行程在那之後變了，就要重看
     const r = ai ? { trip: confirm(trip, { calls: calls as Call[], version: version as number, summaries: [], changes: [] }, { ...c, via: 'ai' }), result: null } : execute(trip, name as string, input, c)
     if (r.trip.version === trip.version) return json({ result: r.result, version: trip.version })
-    const added = r.trip.log.slice(trip.log.length)
-    try {
-      await env.DB.batch([
-        ...added.map((e, i) => env.DB.prepare('INSERT INTO trip_log (trip_id, version, entry) VALUES (?, ?, ?)').bind(id, trip.version + 1 + i, JSON.stringify(e))),
-        env.DB.prepare('UPDATE trips SET version = ?, data = ?, updated_at = ? WHERE id = ? AND version = ?').bind(r.trip.version, bare(r.trip), added.at(-1)!.at, id, trip.version),
-      ])
-    } catch (e) {
-      if (!/UNIQUE|PRIMARY KEY/i.test(String(e))) throw e
-      if (tries < 3) continue
-      throw new ActionError('stale', '大家同時在改，請再試一次')
-    }
+    if (!await save(env, trip, r.trip)) { if (tries < 3) continue; throw busy() }
     return json({ result: r.result, version: r.trip.version, trip: r.trip })
   }
 }
 
-/** 整趟刪掉，紀錄和鑰匙一起刪。只有規劃者能做，AI 沒有這個入口。 */
+/** 幫一位家人做一條連結。連結只回傳這一次，資料庫只存雜湊。 */
+async function invite(req: Request, env: Env, id: string) {
+  const { member } = await body(req)
+  for (let tries = 0; ; tries++) {
+    const { actor, trip } = await enter(req, env, id)
+    const c = ctx(actor), next = execute(trip, 'member.invite', { member }, c).trip
+    const m = next.members.find((x) => x.id === member)!, token = newToken()
+    const key = env.DB.prepare('INSERT INTO access (token_hash, trip_id, actor_id, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(await sha(token), id, m.id, m.name, 'companion', c.now())
+    if (await save(env, trip, next, [key])) return json({ token, trip: next }, 201)
+    if (tries >= 3) throw busy()
+  }
+}
+/** 分享：做連結、看被複製幾次、全部收回。權限和內容都由「做出分享版」決定。 */
+async function shares(req: Request, env: Env, id: string) {
+  const { cost } = req.method === 'POST' ? await body(req) : {}
+  const { actor, trip } = await enter(req, env, id)
+  const c = ctx(actor), made = execute(trip, 'share.preview', { cost: cost !== false }, c).result
+  if (req.method === 'POST') {
+    const token = newToken()
+    await env.DB.prepare('INSERT INTO shares (token_hash, trip_id, data, created_at) VALUES (?, ?, ?, ?)').bind(await sha(token), id, JSON.stringify(made), c.now()).first()
+    return json({ token }, 201)
+  }
+  if (req.method === 'DELETE') await env.DB.prepare('DELETE FROM shares WHERE trip_id = ?').bind(id).first()
+  const n = await env.DB.prepare('SELECT COUNT(*)::int AS links, COALESCE(SUM(copies), 0)::int AS copies FROM shares WHERE trip_id = ?').bind(id).first()
+  return json(n)
+}
+/** 拿到分享連結的人：不用登入，只看得到分享當下的那一份。 */
+async function shared(req: Request, env: Env) {
+  const token = bearer(req)
+  const q = req.method === 'POST' ? 'UPDATE shares SET copies = copies + 1 WHERE token_hash = ? RETURNING data' : 'SELECT data FROM shares WHERE token_hash = ?'
+  const row = token && await env.DB.prepare(q).bind(await sha(token)).first<{ data: string }>()
+  if (!row) throw new Http(404, 'not_found', '這個分享已經收回')
+  return json({ shared: JSON.parse(row.data) })
+}
+
+/** 整趟刪掉，紀錄、鑰匙和分享一起刪。只有規劃者能做，AI 沒有這個入口。 */
 async function remove(req: Request, env: Env, id: string) {
   if ((await enter(req, env, id)).actor.role !== 'planner') throw new ActionError('forbidden', '你沒有這個權限')
-  await env.DB.batch(['DELETE FROM trip_log WHERE trip_id = ?', 'DELETE FROM access WHERE trip_id = ?', 'DELETE FROM trips WHERE id = ?'].map((q) => env.DB.prepare(q).bind(id)))
+  await env.DB.batch(['DELETE FROM trip_log WHERE trip_id = ?', 'DELETE FROM access WHERE trip_id = ?', 'DELETE FROM shares WHERE trip_id = ?', 'DELETE FROM trips WHERE id = ?'].map((q) => env.DB.prepare(q).bind(id)))
   return json({ ok: true })
 }
 
@@ -91,8 +135,12 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   try {
     if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
+    if (path === '/api/shared' && (req.method === 'GET' || req.method === 'POST')) return await shared(req, env)
+    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares)$/)
+    if (s?.[2] === 'invites' && req.method === 'POST') return await invite(req, env, s[1]!)
+    if (s?.[2] === 'shares' && ['GET', 'POST', 'DELETE'].includes(req.method)) return await shares(req, env, s[1]!)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
-    if (m && !m[2] && req.method === 'GET') return json({ trip: (await enter(req, env, m[1]!)).trip })
+    if (m && !m[2] && req.method === 'GET') { const { trip, actor } = await enter(req, env, m[1]!); return json({ trip, me: { id: actor.id, role: actor.role } }) }
     if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)
     if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!, m[2] === '/confirm')
     throw new Http(404, 'not_found', '沒有這個功能')

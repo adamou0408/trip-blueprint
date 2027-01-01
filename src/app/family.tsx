@@ -6,7 +6,7 @@ import { placeOf } from '../core/places'
 import type { Duty, Member, Trip } from '../core/types'
 import { Icon, Scene } from './art'
 import { Drive, Road } from './road'
-import { act, clock, lookOf, query, setAs, toast } from './store'
+import { act, clock, inviteLink, isLinked, lookOf, query, setAs, toast } from './store'
 import { AddLine, Card, Fold, guess, mapsLink } from './ui'
 
 const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
@@ -24,12 +24,15 @@ function Duties({ m }: { m: Member }) {
 export function People({ trip, edit }: { trip: Trip; edit: boolean }) {
   const [me, ...rest] = trip.members
   const first = rest.find((m) => !trip.invited[m.id])
+  const real = isLinked(trip)
   return <>
     <Card title={rest.length ? '一起去的人' : '只有你一個人'} icon="needs">
       {rest.map((m) => { const [word, tone] = stateOf(trip, m); return <div class="person" key={m.id}><span class="face"><Icon n={m.age} size={30} /></span><b>{m.name}</b><em class={tone}>{word}</em><Duties m={m} />
-        {trip.invited[m.id] ? <button onClick={() => setAs(m.id)}><Icon n="phone" />用他的手機看</button> : <button class={m === first ? 'primary' : ''} onClick={() => { if (act('member.invite', { member: m.id })) toast(`邀請${m.name}（模擬，沒有真的傳出去）`) }}><Icon n="trip" />邀請</button>}</div> })}
+        {real ? trip.invited[m.id] ? <div class="pair"><button onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />再傳一次</button><button onClick={() => { if (act('member.uninvite', { member: m.id })) toast(`${m.name}的連結打不開了`) }}>收回</button></div>
+          : <button class={m === first ? 'primary' : ''} onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />邀請</button>
+        : trip.invited[m.id] ? <button onClick={() => setAs(m.id)}><Icon n="phone" />用他的手機看</button> : <button class={m === first ? 'primary' : ''} onClick={() => { if (act('member.invite', { member: m.id })) toast(`邀請${m.name}（模擬，沒有真的傳出去）`) }}><Icon n="trip" />邀請</button>}</div> })}
       {!rest.length && <p class="hint">在「挑國家」加上一起去的人。</p>}
-      {me && rest.length > 0 && <p class="fine">現在用同一支手機切換身分。之後會變成傳連結，各用自己的手機。</p>}
+      {me && rest.length > 0 && <p class="fine">{real ? '拿到連結的人就能用這個身分看和回覆，只傳給本人。' : '這趟只存在這支手機，先切換身分試試。存到雲端的旅行才有真的連結。'}</p>}
     </Card>
     <Proposals trip={trip} edit={edit} />
   </>

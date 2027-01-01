@@ -12,15 +12,17 @@ import type { Role, StationId, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
-interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; clock: { trip: string; at: string } | null }
+interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
 function load(): State {
-  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, clock: null }
+  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, link: null, clock: null }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits : [], current: d.current ?? null } : empty
   } catch { return empty }
 }
 let state = load()
+const seat = (id: string | null) => { const as = (id && cloud.who(id)) || null; return { as, role: (as ? 'companion' : 'planner') as Role } }
+state = { ...state, ...seat(state.current) }
 // 沒有行程在用的截圖，下次打開就清掉；當次還能復原
 void sweepShots(state.trips.flatMap((t) => t.hopes.map((h) => h.shot)).filter(Boolean))
 const subs = new Set<() => void>()
@@ -105,14 +107,15 @@ export function openExample(id: string, until: StationId = 'daily') {
   const t = playExample(id, ctx(), until)
   set({ trips: [...state.trips, t], current: t.id })
 }
-export const openTrip = (id: string | null) => { set({ current: id, role: 'planner', as: null }); if (id) cloud.pull(id) }
+export const openTrip = (id: string | null) => { set({ current: id, ...seat(id) }); if (id) cloud.pull(id) }
 /** 模擬用家人的手機看；null 回到規劃者。 */
 export const setAs = (id: string | null) => set({ as: id, role: id ? 'companion' : 'planner' })
 export const keepHabit = (h: Habit) => set({ habits: [...state.habits.filter((x) => x.id !== h.id), h] })
 export const dropHabit = (id: Habit['id']) => set({ habits: state.habits.filter((x) => x.id !== id) })
 export const toggleHabit = (id: Habit['id']) => set({ habits: state.habits.map((x) => (x.id === id ? { ...x, on: !x.on } : x)) })
 export const openShared = (shared: Shared | null) => set({ shared })
-export function copy(x: Shared) { const t = copyShared(x, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null, shared: null }); toast('複製好了，先選出發日') }
+let sharedToken = ''
+export function copy(x: Shared) { if (sharedToken) void cloud.shared(sharedToken, true).catch(() => {}); sharedToken = ''; const t = copyShared(x, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null, shared: null }); toast('複製好了，先選出發日') }
 
 const local = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 /** 現在幾點。試用時可以假裝已經出發。 */
@@ -145,8 +148,38 @@ cloud.start({
   refused: toast,
   merge(server, pending) {
     let t = upgrade(server)
+    // 沒有新東西就不重畫，正在打的字才不會被蓋掉
+    if (!pending.length && state.trips.find((x) => x.id === t.id)?.version === t.version) return
     for (const p of pending) { const c = { ...ctx(p.seed), ...actorOf(t) }; try { t = 'calls' in p ? confirm(t, { calls: p.calls, version: t.version, summaries: [], changes: [] }, { ...c, via: 'ai' }) : execute(t, p.name, p.input, c).trip } catch { /* 伺服器會再判斷一次 */ } }
     set({ trips: state.trips.map((x) => (x.id === t.id ? t : x)) })
   },
 })
-function actorOf(t: Trip) { const m = t.members[0]; return { actor: { id: m?.id ?? 'me', name: m?.name ?? '我', role: 'planner' as Role } } }
+function actorOf(t: Trip) { const as = cloud.who(t.id), m = as ? t.members.find((x) => x.id === as) : t.members[0]; return { actor: { id: m?.id ?? 'me', name: m?.name ?? '我', role: (as ? 'companion' : 'planner') as Role } } }
+
+const sorry = (e: unknown) => toast(e instanceof cloud.Refused ? e.message : '現在連不上，等一下再試')
+/** 存在伺服器的旅行才有真的連結。 */
+export const isLinked = (t: Trip) => cloud.linked(t.id)
+export const setLink = (link: State['link']) => set({ link })
+export async function inviteLink(t: Trip, member: string) {
+  const m = t.members.find((x) => x.id === member)
+  try { set({ link: { url: await cloud.invite(t.id, member), text: `${m?.name}，「${t.name}」排好了，幫我看一下` } }) } catch (e) { sorry(e) }
+}
+export async function shareLink(t: Trip, cost: boolean) { try { set({ link: { url: await cloud.share(t.id, cost), text: `「${t.name}」的行程給你參考` } }) } catch (e) { sorry(e) } }
+/** 從別人傳來的連結打開。 */
+async function arrive() {
+  const m = location.hash.match(/^#(?:join=([\w-]{1,64})\.([\w-]{20,100})|trip=([\w-]{20,100}))$/)
+  if (!m) return
+  history.replaceState(null, '', location.pathname + location.search)
+  try {
+    if (m[3]) { const x = await cloud.shared(m[3]) as Shared; sharedToken = m[3]; return openShared(x) }
+    const t = await cloud.join(m[1]!, m[2]!)
+    if (t) set({ trips: [...state.trips.filter((x) => x.id !== t.id), upgrade(t)], shared: null })
+    openTrip(m[1]!)
+  } catch (e) { sorry(e) }
+}
+void arrive()
+addEventListener('hashchange', () => void arrive())
+// 別人改了，這裡也要看得到；正在打字時先不動
+const fresh = () => { if (state.current && document.visibilityState === 'visible' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) cloud.pull(state.current) }
+document.addEventListener('visibilitychange', fresh)
+setInterval(fresh, 15_000)

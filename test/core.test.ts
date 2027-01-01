@@ -95,6 +95,8 @@ describe('安全感', () => {
       const back = run(run(full, name, input), 'trip.undo')
       expect([name, strip(back)]).toEqual([name, strip(full)])
     }
+    const who = { member: full.members[1]!.id }, asked = run(full, 'member.invite', who)
+    expect(strip(run(run(asked, 'member.uninvite', who), 'trip.undo'))).toEqual(strip(asked))
   })
   it('連續復原會一步一步往回，紀錄只增加', () => {
     let t = run(run(full, 'trip.rename', { name: 'A' }), 'trip.rename', { name: 'B' })
@@ -249,7 +251,7 @@ describe('家人', () => {
     expect(code(() => run(t, 'member.duty', { member: t.members.find((k) => k.age === 'kid')!.id, duties: ['drive'] }))).toBe('invalid')
   })
   it('邀請和分享只能由人做，AI 叫不動', () => {
-    for (const name of ['member.invite', 'share.preview']) expect([name, code(() => preview(t, [{ name, input: { member: b!.id } }], ctx('planner', 'ai')))]).toEqual([name, 'unknown'])
+    for (const name of ['member.invite', 'member.uninvite', 'share.preview']) expect([name, code(() => preview(t, [{ name, input: { member: b!.id } }], ctx('planner', 'ai')))]).toEqual([name, 'unknown'])
   })
 })
 
