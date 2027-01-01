@@ -29,6 +29,8 @@ export function scrubber(t: Trip) {
     return o
   }
 }
+/** 自己還沒填的，不用給別人看。 */
+const BLANK = /還沒有景點$/
 export function shareOf(t: Trip, cost: boolean): Shared {
   const s = scrubber(t)
   const money = (c: Partial<Record<CostKey, number>>) => (cost ? c : {})
@@ -41,7 +43,7 @@ export function shareOf(t: Trip, cost: boolean): Shared {
     v: 1, id: t.id, ...(t.example ? { example: true } : {}), from: (t.from ?? []).map((x) => ({ id: x.id, name: s(x.name) })), name: s(t.name), wishes: [...t.wishes], groups: [...t.groups], party,
     stops: t.stops.map((x) => ({ place: x.place, name: s(x.name), nights: x.nights })),
     month: monthOf(t), ...(fest ? { fest: fest.id } : {}),
-    plan: t.plan.map((d) => ({ kind: d.kind, title: s(d.title), note: note(d.note), cost: money(d.cost), items: d.items.map((i) => ({ time: i.time, title: s(i.title), why: s(i.why), cost: money(i.cost), prep: i.prep.filter((x) => !PRIVATE_LINE.test(x)).map(s), onDay: i.onDay.filter((x) => !PRIVATE_LINE.test(x)).map(s), backup: s(i.backup) })) })),
+    plan: t.plan.map((d) => ({ kind: d.kind, title: BLANK.test(d.title) ? '自由活動' : s(d.title), note: note(d.note), cost: money(d.cost), items: d.items.map((i) => ({ time: i.time, title: s(i.title), why: s(i.why), cost: money(i.cost), prep: i.prep.filter((x) => !PRIVATE_LINE.test(x)).map(s), onDay: i.onDay.filter((x) => !PRIVATE_LINE.test(x)).map(s), backup: s(i.backup) })) })),
     spots: t.spots.map((x) => ({ name: s(x.name), type: x.type, kind: x.kind, rain: x.rain, note: note(x.note) })),
     why: t.decisions.map((d) => ({ station: d.station, choice: s(d.choice), rejected: s(d.rejected), reason: s(d.reason) })),
     cost: cost && r[1] ? r : null,

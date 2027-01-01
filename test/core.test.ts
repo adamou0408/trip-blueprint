@@ -282,10 +282,11 @@ describe('分享', () => {
   it('時間和一般文字不會被誤遮', () => { const all2 = JSON.stringify(shareOf(playExample('osaka', P), true)); expect(all2).not.toMatch(/（(號碼|代號|信箱)）/) })
   it('一眼看出：在哪、亮點真的排進去了、適合誰、累不累', () => {
     const g = glance(shareOf(playExample('osaka', P), true))
-    expect(g).toMatchObject({ abroad: true, where: ['日本', '大阪'], pace: 2 })
+    // 七天裡只有來回兩天整天移動，其他每天最多一個地方
+    expect(g).toMatchObject({ abroad: true, where: ['日本', '大阪'], pace: 1 })
     expect(g.best.map((b) => [b.name, b.day])).toEqual([['主題樂園', 3], ['奈良', 5], ['水族館', 6]])
     expect(g.fit.map((f) => f.text)).toEqual(['帶長輩', '帶小孩'])
-    expect(glance(shareOf(playExample('seaside', P), true))).toMatchObject({ abroad: false, pace: 3 })
+    expect(glance(shareOf(playExample('seaside', P), true))).toMatchObject({ abroad: false, pace: 2 })
     expect(shareOf(playExample('osaka', P), true).example).toBe(true); expect(copyShared(shareOf(playExample('osaka', P), true), P).example).toBe(false)
   })
   it('備註不帶出去；只說幾月、哪個節慶，不說哪一天', () => {
