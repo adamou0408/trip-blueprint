@@ -16,7 +16,7 @@ const MODEL = 'claude-opus-5-6'
 export interface Claude { send(p: MessageCreateParamsNonStreaming): Promise<BetaMessage> }
 /** 金鑰只從伺服器的環境變數來，不寫進程式、紀錄或畫面。 */
 export function claude(apiKey: string): Claude {
-  const c = new Anthropic({ apiKey, maxRetries: 1 })
+  const c = new Anthropic({ apiKey, authToken: null, maxRetries: 1 })
   return { send: (p) => c.beta.messages.stream(p, { timeout: p.output_config?.effort === 'low' ? 60_000 : 600_000 }).finalMessage() }
 }
 /** 用不了真的 Claude：額度到了，或現在連不上。呼叫的人改用模擬的。 */

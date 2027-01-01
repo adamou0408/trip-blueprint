@@ -32,7 +32,9 @@ await migrate(borrow, readdirSync('migrations').filter((n) => n.endsWith('.sql')
 
 // 啟動時就把畫面檔讀進來：只送得出這些檔案
 const files = new Map(readdirSync('dist', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { const p = join(f.parentPath, f.name); return [p.slice('dist'.length).replaceAll('\\', '/'), readFileSync(p)] }))
-const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE, ...(process.env.ANTHROPIC_API_KEY ? { AI: claude(process.env.ANTHROPIC_API_KEY) } : {}) }
+// 不用 ANTHROPIC_API_KEY 這個名字：同一台電腦上的 Claude Code 也會讀到，會把它的花費一起算進來
+const KEY = process.env.TRIP_CLAUDE_KEY?.trim()
+const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE, ...(KEY ? { AI: claude(KEY) } : {}) }
 
 const server = createServer(async (q, s) => {
   try {
@@ -54,5 +56,5 @@ const server = createServer(async (q, s) => {
     for (let x = await out?.read(); x && !x.done; x = await out!.read()) s.write(x.value)
     s.end()
   } catch (e) { console.error('unexpected', e instanceof Error ? e.name : 'error'); if (!s.headersSent) s.writeHead(500); s.end() }
-}).listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '0.0.0.0', () => console.log(`ready: http://localhost:${process.env.PORT ?? 3000}`))
+}).listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '0.0.0.0', () => console.log(`ready: http://localhost:${process.env.PORT ?? 3000}，AI：${KEY ? '真的 Claude' : '模擬'}`))
 process.on('SIGTERM', () => server.close(() => void end().then(() => process.exit(0))))
