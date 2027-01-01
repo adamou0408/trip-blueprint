@@ -73,3 +73,15 @@ describe('AI 填草稿，人決定', () => {
     const { drafts: _d, sources: _s, entry: _e, passport: _p, ...old } = base; expect(upgrade(old as Trip)).toMatchObject({ drafts: [], sources: {}, entry: {}, passport: '台灣' })
   })
 })
+describe('地方的事實', () => {
+  const pick = run(createTrip({}, ctx()), 'place.shortlist', { places: ['japan', 'korea'] }), one = { field: 'facts:japan', title: '日本要注意的事', options: [{ label: '末班車', calls: [{ name: 'fact.set', input: { place: 'japan', key: 'lasttrain', tone: 'warn', text: '地鐵約午夜收班' } }], sources: src }] }
+  it('比較中的地方也能請 AI 查，來源跟著那一件', () => {
+    expect(state(pick)).toMatchObject({ 'facts:japan': 'empty', 'facts:korea': 'empty' })
+    const d = submit(pick, [one]), ok = run(d, 'draft.accept', { picks: [{ id: d.drafts[0]!.id, options: [0] }] })
+    expect(d.facts).toEqual({}); expect(ok.facts.japan!.lasttrain).toEqual({ tone: 'warn', text: '地鐵約午夜收班', src: src[0] })
+  })
+  it('不能填到別的地方，也要有來源', () => {
+    expect(code(() => submit(pick, [{ ...one, field: 'facts:korea' }]))).toBe('invalid')
+    expect(code(() => submit(pick, [{ ...one, options: [{ ...one.options[0]!, sources: [] }] }]))).toBe('invalid')
+  })
+})

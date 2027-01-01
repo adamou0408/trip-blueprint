@@ -5,8 +5,14 @@ export type Age = 'adult' | 'elder' | 'kid'
 export type Wish = 'food' | 'city' | 'culture' | 'nature' | 'sea' | 'snow' | 'park' | 'animal' | 'spa'
 /** 食衣住行，加上門票和其他 */
 export type CostKey = 'food' | 'wear' | 'stay' | 'move' | 'ticket' | 'other'
-/** 在意的事：符合就亮黃燈，每個人可以不一樣 */
-export type Care = 'money' | 'move' | 'family' | 'days' | 'safety' | 'visa' | 'long'
+/** 黃燈的八大類和細項 */
+export type CareCat = 'body' | 'family' | 'season' | 'crowd' | 'move' | 'money' | 'rule' | 'talk'
+export type Care = 'altitude' | 'walk' | 'days' | 'long' | 'jetlag' | 'temp' | 'nap' | 'wheels' | 'doctor' | 'typhoon' | 'rain' | 'snowroad' | 'air' | 'holiday' | 'early' | 'closed'
+  | 'local' | 'connect' | 'lasttrain' | 'licence' | 'mountain' | 'budget' | 'surge' | 'refund' | 'crime' | 'alert' | 'visa' | 'passport' | 'medicine' | 'language' | 'allergy' | 'veg'
+/** must 一定要提醒；off 不用提醒；沒寫就是系統自己判斷 */
+export type CareSet = Partial<Record<Care, 'must' | 'off'>>
+/** 一個地方的一件事實。month 有寫的，換了月份就不算。 */
+export interface Fact { tone: 'warn' | 'good'; text: string; month?: number | null; src?: Source }
 export type CostStatus = 'estimate' | 'checked' | 'booked' | 'actual'
 export type DayKind = 'move' | 'main' | 'easy' | 'rest'
 export type StepStatus = 'todo' | 'done' | 'skipped' | 'recheck'
@@ -80,8 +86,10 @@ export interface Trip {
   days: number
   /** 最想要的，最多三個；空的代表都可以 */
   wishes: Wish[]
-  /** 每個人在意的事；沒設定就用預設 */
-  cares: Record<string, Care[]>
+  /** 每個人的黃燈設定；沒設定的系統自己判斷 */
+  watch: Record<string, CareSet>
+  /** 各地查到的事實：地方 → 哪一件 */
+  facts: Record<string, Record<string, Fact>>
   /** 最多能飛幾小時；null 是都可以，0 是不想飛 */
   maxHours: number | null
   start: string

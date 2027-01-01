@@ -3,18 +3,20 @@ import { diff, revert } from './diff'
 import { compare, estimate, legsOf, relax } from './estimate'
 import { DUTY, mineOf } from './duty'
 import { entryKey, HOME_PASSPORT } from './entry'
-import { fieldsOf, specOf } from './spec'
+import { factName, fieldsOf, specOf } from './spec'
+import { monthOf } from './wishes'
 import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn } from './hopes'
 import { PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
 import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
 import { nowOf, weatherOf } from './road'
-import { CARE, CARE_DEFAULT } from './cares'
+import { CARE, CARES, isOff, oldCares } from './cares'
+import { versus } from './versus'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
 import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
-import type { Age, Call, Care, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
+import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
  * 功能清單：畫面按鈕和 AI 都只能透過這裡讀寫行程。
@@ -56,7 +58,7 @@ const date = z.union([z.literal(''), z.iso.date()])
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const station = z.enum(OPEN_STATIONS as [StationId, ...StationId[]])
 const costKey = z.enum(['food', 'wear', 'stay', 'move', 'ticket', 'other'])
-const care = z.enum(Object.keys(CARE) as [Care, ...Care[]])
+const care = z.enum(CARES as [Care, ...Care[]])
 const costs = z.partialRecord(costKey, money)
 const wish = z.enum(['food', 'city', 'culture', 'nature', 'sea', 'snow', 'park', 'animal', 'spa'])
 const placeId = z.enum(PLACES.map((p) => p.id) as [string, ...string[]])
@@ -106,10 +108,10 @@ function resize(trip: Trip, want: { adult: number; elder: number; kid: number },
   }
   trip.members = next
   const ids = new Set(next.map((m) => m.id))
-  for (const m of [trip.votes, trip.invited, trip.replies, trip.cares]) for (const k of Object.keys(m)) if (!ids.has(k)) delete m[k]
+  for (const m of [trip.votes, trip.invited, trip.replies, trip.watch]) for (const k of Object.keys(m)) if (!ids.has(k)) delete m[k]
 }
 const whoami = (t: Trip, ctx: Ctx): Member => t.members.find((m) => m.id === ctx.actor.id) ?? t.members[0]!
-export const caresOf = (t: Trip, member: string): Care[] => t.cares[member] ?? CARE_DEFAULT
+export const watchOf = (t: Trip, member: string): CareSet => t.watch[member] ?? {}
 /** 討論針對的東西叫什麼；已經拿掉就是 null。 */
 export function topicOf(t: Trip, id: string): string | null {
   const d = t.plan.findIndex((x) => x.id === id)
@@ -168,13 +170,17 @@ export const ACTIONS: Record<string, Action> = {
   'places.compare': def({
     title: '比較去哪裡', level: 'read', roles: ALL, input: z.object({ budget: money.nullable().default(null) }),
     run(t, i, ctx) {
-      const ask = { ...t, cap: i.budget ?? t.cap }, me = whoami(t, ctx), mine = caresOf(t, me.id)
-      // 別人在意、我沒在意的，也帶出來，討論時才不會漏
-      const others = t.members.filter((m) => m.id !== me.id && t.cares[m.id]).map((m) => ({ name: m.name, list: new Map(compare(ask, t.cares[m.id]!.filter((c) => !mine.includes(c))).map((c) => [c.place.id, c.flags])) }))
+      const ask = { ...t, cap: i.budget ?? t.cap }, me = whoami(t, ctx), mine = watchOf(t, me.id)
+      // 我關掉、別人沒關的，也帶出來，討論時才不會漏
+      const others = t.members.filter((m) => m.id !== me.id && (t.invited[m.id] || t.watch[m.id])).map((m) => ({ name: m.name, list: new Map(compare(ask, watchOf(t, m.id)).map((c) => [c.place.id, c.flags.filter((f) => isOff(f.care, mine))])) }))
       return compare(ask, mine).map((c) => ({ ...c, theirs: others.flatMap((o) => o.list.get(c.place.id)!.map((f) => ({ name: o.name, ...f }))) }))
     },
   }),
 
+  'places.versus': def({
+    title: '兩三個地方並排比', level: 'read', roles: ALL, input: z.object({ places: z.array(placeId).min(1).max(3).optional() }),
+    run(t, i, ctx) { const set = watchOf(t, whoami(t, ctx).id), all = compare(t, set), ids = i.places ?? t.shortlist; return versus(t, ids.flatMap((id) => all.filter((c) => c.place.id === id)), set) },
+  }),
   'places.relax': def({ title: '沒有全部符合的，要放寬哪一樣', level: 'read', roles: ALL, input: none, run: (t) => relax(t) }),
 
   'hope.list': def({ title: '許願和參考來源，排進去了沒', level: 'read', roles: PC, input: none, run: (t) => hopeList(t) }),
@@ -243,13 +249,28 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'trip.setCares': def({
-    title: '我在意什麼、最多飛多久', level: 'write', roles: PC, input: z.object({ cares: z.array(care).max(7).nullable(), maxHours: z.number().min(0).max(40).nullable() }).partial(),
+    title: '哪些事要提醒我、最多飛多久', level: 'write', roles: PC, input: z.object({ /** null 回到預設；auto 讓系統自己判斷 */ watch: z.partialRecord(care, z.enum(['must', 'off', 'auto'])).nullable(), maxHours: z.number().min(0).max(40).nullable() }).partial(),
     run(t, i, ctx) {
-      const me = whoami(t, ctx)
-      if (i.cares === null) delete t.cares[me.id]
-      if (i.cares) t.cares[me.id] = [...new Set(i.cares)]
-      if (i.maxHours !== undefined) t.maxHours = i.maxHours
-      return [i.cares === null ? '黃燈回到預設' : i.cares && `${me.name}在意：${i.cares.map((c) => CARE[c].name).join('、') || '都不提醒'}`, i.maxHours !== undefined && (i.maxHours === null ? '飛多久都可以' : i.maxHours ? `最多飛 ${i.maxHours} 小時` : '不想飛')].filter(Boolean).join('，') || '沒有改'
+      const me = whoami(t, ctx), said: string[] = []
+      if (i.watch === null) { delete t.watch[me.id]; said.push('黃燈回到預設') }
+      for (const [k, v] of Object.entries(i.watch ?? {}) as [Care, 'must' | 'off' | 'auto'][]) {
+        if (v === 'off' && CARE[k].hard) throw new ActionError('invalid', `「${CARE[k].name}」漏了就走不成，不能關`)
+        const set = { ...t.watch[me.id] }
+        if (v === 'auto') delete set[k]; else set[k] = v
+        if (Object.keys(set).length) t.watch[me.id] = set; else delete t.watch[me.id]
+        said.push(`${me.name}：${CARE[k].name}${v === 'must' ? '一定要提醒' : v === 'off' ? '不用提醒' : '照預設'}`)
+      }
+      if (i.maxHours !== undefined) { t.maxHours = i.maxHours; said.push(i.maxHours === null ? '飛多久都可以' : i.maxHours ? `最多飛 ${i.maxHours} 小時` : '不想飛') }
+      return said.join('，') || '沒有改'
+    },
+  }),
+  'fact.set': def({
+    title: '一個地方要注意的一件事', level: 'write', roles: PC, input: z.object({ place: placeId, key: z.string().max(30), tone: z.enum(['warn', 'good']), text: text(60).min(1) }),
+    run(t, i) {
+      const what = factName(i.key)
+      if (!what) throw new ActionError('invalid', `沒有「${i.key}」這一件`)
+      ;(t.facts[i.place] ??= {})[i.key] = { tone: i.tone, text: i.text, ...(what.monthly ? { month: monthOf(t) } : {}) }
+      return `${placeOf(i.place).name}，${what.name}：${i.text}`
     },
   }),
   'place.shortlist': def({
@@ -574,10 +595,11 @@ export const ACTIONS: Record<string, Action> = {
         if (!i.sure && draftMoved(t, d)) throw new ActionError('stale', `「${d.title}」填好之後又改過，看一下再採用`)
         const picked = [...new Set(p.options)].map((n) => d.options[n]).filter((o) => !!o)
         if (!picked.length || (f.pick === 'one' && picked.length > 1)) throw new ActionError('invalid', '選一個')
-        for (const c of picked.flatMap((o) => o.calls)) {
+        for (const o of picked) for (const c of o.calls) {
           const { a, input } = resolve(c, { ...ctx, via: 'ai' })
           if (!f.actions.includes(c.name) || a.level !== 'write') throw new ActionError('invalid', '這一格不能這樣填')
           a.run(t, input, ctx)
+          if (c.name === 'fact.set' && o.sources[0]) { const x = input as { place: string; key: string }; t.facts[x.place]![x.key]!.src = o.sources[0] }
         }
         const src = picked.flatMap((o) => o.sources)
         if (src.length) { t.sources[d.field] = [...(f.pick === 'many' ? t.sources[d.field] ?? [] : []), ...src].slice(-30); if (d.field.startsWith('entry:')) { const e = t.entry[d.field.slice(6)]; if (e) e.checkedAt = src.map((s) => s.checkedAt).sort()[0]! } }
@@ -729,13 +751,13 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, cares: t.cares ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, passport: t.passport ?? HOME_PASSPORT })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
   const t: Trip = {
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
-    members: [], days: 5, wishes: [], cares: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
+    members: [], days: 5, wishes: [], watch: {}, facts: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
     checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }

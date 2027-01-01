@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
+import { CARE, CARE_CAT, CARES, hoursApart } from '../src/core/cares'
 import { compare, estimate } from '../src/core/estimate'
+import type { Versus } from '../src/core/versus'
 import { EXAMPLES, playExample } from '../src/core/examples'
 import { hints, hopeList, unplaced } from '../src/core/hopes'
 import { mineOf } from '../src/core/duty'
@@ -92,7 +94,7 @@ describe('安全感', () => {
       ['item.useBackup', { id: i.id }], ['day.remove', { id: d.id }], ['day.swap', { a: d.id, b: full.plan[1]!.id }], ['groups.set', { groups: [] }],
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
-      ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { cares: ['visa'], maxHours: 4 }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
+      ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { watch: { nap: 'must', walk: 'off' }, maxHours: 4 }], ['fact.set', { place: 'japan', key: 'air', tone: 'good', text: '沒有燒田' }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
       ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
@@ -380,5 +382,41 @@ describe('一起編、再定案', () => {
   it('小孩的花費可以調，調回預設就和原本一樣', () => {
     const t = run(createTrip({}, P), 'trip.setBasics', { adult: 2, kid: 2 }), x = run(run(t, 'place.choose', { place: 'japan' }), 'cost.kid', { key: 'food', share: 0 })
     const y = run(x, 'cost.kid', { key: 'food', share: null }); expect(x.costs.food!.range[1]).toBeLessThan(y.costs.food!.range[1]); expect(y.kidShare).toEqual({})
+  })
+})
+
+describe('黃燈和比一比', () => {
+  const of = (t: Trip, id: string, set = {}) => compare(t, set).find((c) => c.place.id === id)!, names = (t: Trip, id: string, set = {}) => of(t, id, set).flags.map((f) => f.care)
+  const fam = run(createTrip({}, P), 'trip.setBasics', { elder: 1, kid: 1, month: 8 })
+  it('八大類都有，跟這趟無關的不提', () => {
+    expect(new Set(CARES.map((k) => CARE[k].cat)).size).toBe(Object.keys(CARE_CAT).length)
+    const adults = run(createTrip({}, P), 'trip.setBasics', { month: 8 })
+    expect(names(fam, 'italy')).toContain('wheels'); expect(names(adults, 'italy')).not.toContain('wheels')
+    expect(names(fam, 'japan')).not.toContain('licence'); expect(names(run(fam, 'groups.set', { groups: ['drive'] }), 'japan')).toContain('licence')
+  })
+  it('天氣照月份看，時差算夏令時間', () => {
+    expect(names(fam, 'japan')).toContain('typhoon'); expect(names(run(fam, 'trip.setBasics', { month: 2 }), 'japan')).not.toContain('typhoon')
+    expect(hoursApart('italy', { start: '', month: 7 })).toBe(-6); expect(hoursApart('italy', { start: '', month: 1 })).toBe(-7)
+    expect(names(run(run(fam, 'trip.setBasics', { days: 4 }), 'trip.setStart', { start: '2027-05-01' }), 'japan')).toContain('holiday')
+  })
+  it('一定要提醒的，沒有資料也會說；可以關，但漏了走不成的關不掉', () => {
+    const must = run(fam, 'trip.setCares', { watch: { nap: 'must', typhoon: 'off' } }), set = Object.values(must.watch)[0]!
+    expect(of(must, 'japan', set).flags[0]).toMatchObject({ care: 'nap', state: 'unknown', text: '還沒有資料' }); expect(names(must, 'japan', set)).not.toContain('typhoon')
+    expect(code(() => run(fam, 'trip.setCares', { watch: { visa: 'off' } }))).toBe('invalid')
+    expect(run(must, 'trip.setCares', { watch: { nap: 'auto', typhoon: 'auto' } }).watch).toEqual({})
+  })
+  it('舊的設定換過來，沒勾的還是不提醒', () => {
+    const { watch: _w, facts: _f, ...old } = createTrip({}, P), t = upgrade({ ...old, cares: { me: ['money', 'visa'] } } as unknown as Trip)
+    expect(t.watch.me).toMatchObject({ local: 'off', days: 'off' }); expect(t.watch.me!.budget).toBeUndefined(); expect(t.facts).toEqual({})
+  })
+  it('比一比：標出比較好的、一樣的收起來、沒查到就說沒查到', () => {
+    const v = execute(run(fam, 'place.shortlist', { places: ['japan', 'switzerland'] }), 'places.versus', {}, P).result as Versus, rows = v.groups.flatMap((g) => g.rows), at = (id: string) => rows.find((r) => r.id === id)!
+    expect(v.says).toContainEqual({ need: '想省錢', who: '日本' }); expect(at('total').best).toEqual([0]); expect(at('temp').cells[0]!.src!.url).toMatch(/^https:/)
+    expect(v.blank).toContain('就醫不方便'); expect(v.same.every((r) => r.cells[0]!.text === r.cells[1]!.text)).toBe(true)
+    expect(at('lights').cells[0]!.basis).toContain('不代表沒事')
+  })
+  it('查到的事實優先，換了月份就不算', () => {
+    const t = run(fam, 'fact.set', { place: 'japan', key: 'typhoon', tone: 'good', text: '只去北海道，少有颱風' })
+    expect(names(t, 'japan')).not.toContain('typhoon'); expect(names(run(t, 'trip.setBasics', { month: 9 }), 'japan')).toContain('typhoon')
   })
 })
