@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
 import { linksOf, noCodes, readReceipt, slotsOf } from '../src/core/book'
 import { findCity } from '../src/core/cities'
-import { CARE, CARE_CAT, CARES, hoursApart } from '../src/core/cares'
+import { alertOf, CARE, CARE_CAT, CARES, hoursApart, look, unknownOf } from '../src/core/cares'
 import { compare, estimate } from '../src/core/estimate'
 import type { Versus } from '../src/core/versus'
 import { EXAMPLES, playExample } from '../src/core/examples'
@@ -17,7 +17,8 @@ import { nowOf } from '../src/core/road'
 import { copyShared, shareOf } from '../src/core/share'
 import { budget, statusOf } from '../src/core/status'
 import { openChecks } from '../src/core/template'
-import type { Role, Trip, Via, Wish } from '../src/core/types'
+import { PLACES, placeOf } from '../src/core/places'
+import type { Care, Role, Trip, Via, Wish } from '../src/core/types'
 
 const ctx = (role: Role = 'planner', via: Via = 'screen', id = 'me'): Ctx => {
   let n = 0
@@ -414,8 +415,15 @@ describe('黃燈和比一比', () => {
   it('比一比：標出比較好的、一樣的收起來、沒查到就說沒查到', () => {
     const v = execute(run(fam, 'place.shortlist', { places: ['japan', 'switzerland'] }), 'places.versus', {}, P).result as Versus, rows = v.groups.flatMap((g) => g.rows), at = (id: string) => rows.find((r) => r.id === id)!
     expect(v.says).toContainEqual({ need: '想省錢', who: '日本' }); expect(at('total').best).toEqual([0]); expect(at('temp').cells[0]!.src!.url).toMatch(/^https:/)
-    expect(v.blank).toContain('就醫不方便'); expect(v.same.every((r) => r.cells[0]!.text === r.cells[1]!.text)).toBe(true)
+    expect(v.blank).toContain('沒地方午睡'); expect(v.same.every((r) => r.cells[0]!.text === r.cells[1]!.text)).toBe(true)
     expect(at('lights').cells[0]!.basis).toContain('不代表沒事')
+  })
+  it('警示、治安、就醫、末班車每個地方都查過，都有來源；查不完整的還是算沒有資料', () => {
+    const c = { t: fam, range: null, cheapest: 0 }, seen = (k: Care, id: string) => look(k, placeOf(id), c)
+    for (const p of PLACES) for (const k of ['alert', 'crime', 'doctor', 'lasttrain'] as Care[]) if (k !== 'alert' || p.id !== 'taiwan') expect([p.id, k, seen(k, p.id).src?.url]).toEqual([p.id, k, expect.stringMatching(/^https:/)])
+    for (const p of PLACES) if (p.id !== 'taiwan') expect([p.id, alertOf(p.id)!.level]).toEqual([p.id, p.safety])
+    expect(seen('doctor', 'japan').text).toContain('救護車 119，報警 110'); expect(seen('alert', 'hongkong').text).toContain('陸委會'); expect(seen('alert', 'usa')).toMatchObject({ state: 'soft', text: '外交部灰色，但夏威夷黃色' })
+    expect(seen('lasttrain', 'switzerland').state).toBe('unknown'); expect(unknownOf(placeOf('switzerland'), {}, c)).toContain('lasttrain'); expect(unknownOf(placeOf('japan'), {}, c)).not.toContain('lasttrain')
   })
   it('查到的事實優先，換了月份就不算', () => {
     const t = run(fam, 'fact.set', { place: 'japan', key: 'typhoon', tone: 'good', text: '只去北海道，少有颱風' })

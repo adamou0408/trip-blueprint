@@ -19,6 +19,8 @@ import { isWholeCountry } from './cities'
 import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
+import { boardError, pickOf } from './best'
+import { kindOf, topicAt } from './topics'
 import { budget, range, statusOf } from './status'
 import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, stationName as nameOf, STATIONS, templateOf } from './template'
 import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
@@ -73,6 +75,16 @@ const level = z.enum(['must', 'want', 'ref'])
 const none = z.object({})
 const day = z.iso.date()
 const source = z.object({ title: text(80).min(1), url: z.url({ protocol: /^https$/ }).max(500), checkedAt: day })
+const span = z.tuple([money, money]).refine(([a, b]) => a <= b)
+const known = z.enum(['checked', 'rule', 'estimate', 'none'])
+/** 「推薦一個」的格式，說明在 best.ts */
+const board = z.object({
+  topic: z.string().max(80), pick: z.string().max(60), unknown: z.array(text(60)).max(8).default([]), sim: z.literal(true).optional(),
+  options: z.array(z.object({
+    id: z.string().min(1).max(60), name, why: text(80).min(1), no: text(60).default(''), price: span.nullable().default(null), save: span.nullable().optional(), mins: span.nullable().default(null), known: known.default('none'),
+    marks: z.array(z.object({ text: text(60).min(1), known, tone: z.enum(['good', 'bad']).optional(), src: source.optional() })).max(8).default([]),
+  })).min(1).max(12),
+})
 /** 草稿裡一次最多幾個；行程一整份算一個 */
 const callIn = z.object({ name: z.string().max(40), input: z.unknown() })
 /** 公休和位置，查到才寫 */
@@ -461,6 +473,37 @@ export const ACTIONS: Record<string, Action> = {
       t.offers = t.offers.filter((x) => x !== o); t.deadlines = t.deadlines.filter((d) => d.id !== `d-${o.id}`)
       if (o.state !== 'idea') { if (s) recost(t, s.kind); else reestimate(t) }
       return `拿掉：${o.title}`
+    },
+  }),
+  // ── 全部看過，推薦一個 ──
+  'best.set': def({
+    title: '全部看過，推薦一個', level: 'write', roles: PC, input: z.object({ boards: z.array(board).min(1).max(60) }),
+    run(t, i, ctx) {
+      const said: string[] = []
+      for (const b of i.boards) {
+        const k = kindOf(b.topic), x = topicAt(t, b.topic)
+        if (!k || !x) throw new ActionError('invalid', `這趟沒有「${b.topic}」`)
+        const bad = boardError(b, k.all)
+        if (bad) throw new ActionError('invalid', `${x.title}：${bad}`)
+        const was = t.best[x.id]
+        if (was && was.pick !== b.pick && k.touch) touch(t, k.touch)
+        t.best[x.id] = { ...b, mark: x.mark, by: ctx.actor.name, at: ctx.now() }
+        said.push(`${x.title}：${pickOf(b)?.name ?? '沒有適合的'}`)
+      }
+      // 路線拿掉的那幾題一起清掉
+      for (const id of Object.keys(t.best)) if (!topicAt(t, id)) delete t.best[id]
+      return said.join('、')
+    },
+  }),
+  'best.pick': def({
+    title: '換成另一個選項', level: 'write', roles: PC, input: z.object({ topic: z.string().max(80), id: z.string().max(60), /** 寫了不行，人看過還是要選 */ sure: z.boolean().default(false) }),
+    run(t, i) {
+      const b = Object.hasOwn(t.best, i.topic) ? t.best[i.topic] : undefined, x = topicAt(t, i.topic), k = kindOf(i.topic)
+      if (!b || !x || !k) throw new ActionError('invalid', '還沒有這個推薦')
+      const o = find(b.options, i.id, '選項')
+      if (o.no && !i.sure) throw new ActionError('blocked', `${o.name}不行：${o.no}`)
+      if (b.pick !== o.id) { b.pick = o.id; b.mine = true; if (k.touch) touch(t, k.touch) }
+      return `${x.title}改成${o.name}`
     },
   }),
   'deadline.add': def({
@@ -896,7 +939,7 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], passport: t.passport ?? HOME_PASSPORT })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], best: t.best ?? {}, passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
@@ -904,7 +947,7 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wishes: [], watch: {}, facts: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], best: {}, proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
