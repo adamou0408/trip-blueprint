@@ -1,10 +1,11 @@
+import type { Turn } from '../core/chat'
 import type { Call, Trip } from '../core/types'
 
 /** 先改畫面，再依序送到伺服器；沒網路時排隊，連上後補送。 */
 export type Pending = { name: string; input: unknown; seed: string; seen?: string } | { calls: Call[]; version: number; seed: string }
 /** as：用家人的連結打開時，是哪一位 */
 interface Link { token: string; pending: Pending[]; as?: string; /** 已經放進「我的」，改用這台裝置的鑰匙 */ mine?: true }
-interface Hooks { version(id: string): number; ready(open: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void; add(server: Trip): void; gone(ids: string[]): void }
+interface Hooks { version(id: string): number; ready(open: boolean, ai: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void; add(server: Trip): void; gone(ids: string[]): void }
 export class Refused extends Error { constructor(public status: number, message: string) { super(message) } }
 
 const KEY = 'trip-blueprint:cloud'
@@ -16,8 +17,8 @@ let up = false
 const busy = new Set<string>()
 let retry = 0, wait = 2000
 
-async function api(method: string, path: string, o: { body?: unknown; headers?: Record<string, string> } = {}) {
-  const r = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...o.headers }, body: o.body === undefined ? undefined : JSON.stringify(o.body), signal: AbortSignal.timeout(15_000) })
+async function api(method: string, path: string, o: { body?: unknown; headers?: Record<string, string>; /** 最多等幾毫秒 */ wait?: number } = {}) {
+  const r = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...o.headers }, body: o.body === undefined ? undefined : JSON.stringify(o.body), signal: AbortSignal.timeout(o.wait ?? 15_000) })
   const d = await r.json()
   if (!r.ok) throw r.status < 500 && r.status !== 429 ? new Refused(r.status, String(d.message ?? '伺服器沒有接受')) : new Error('server')
   return d
@@ -49,6 +50,12 @@ async function own(id: string): Promise<Link> {
   if (!l || l.pending.length) throw new Error('offline')
   return l
 }
+/** 伺服器上的 Claude：on、near 是真的；today、month 是額度用完；down 是連不上；off 是還沒接。 */
+export interface Brain { state: 'on' | 'near' | 'today' | 'month' | 'down' | 'off'; running: boolean; note: string }
+export const brain = async (id: string): Promise<Brain> => api('GET', `/trips/${id}/ai`, { headers: auth(box.links[id]!) })
+/** 先把還沒送出的送完，Claude 看到的才是最新的。 */
+export const chat = async (id: string, body: unknown): Promise<{ turn: Turn; simulated: boolean; state: Brain['state'] }> => { const l = await own(id); return api('POST', `/trips/${id}/chat`, { body, headers: auth(l), wait: 120_000 }) }
+export const lookUp = async (id: string, field?: string): Promise<Brain> => { const l = await own(id); return api('POST', `/trips/${id}/fill`, { body: { field }, headers: auth(l) }) }
 const site = () => `${location.origin}${location.pathname}`
 /** 鑰匙放在 # 後面，不會送到伺服器的瀏覽紀錄。 */
 export async function invite(id: string, member: string): Promise<string> {
@@ -139,7 +146,7 @@ function all() { for (const [id, l] of Object.entries(box.links)) if (l.pending.
 /** 沒有伺服器時（例如試用頁），全部照舊存在手機。 */
 export function start(h: Hooks) {
   hooks = h
-  const check = () => api('GET', '/health').then((d) => { if (!d.ok || up) return; up = true; h.ready(!!d.open); all(); void sync() }, () => {})
+  const check = () => api('GET', '/health').then((d) => { if (!d.ok || up) return; up = true; h.ready(!!d.open, !!d.ai); all(); void sync() }, () => {})
   void check()
   addEventListener('online', () => { wait = 2000; if (up) all(); else void check() })
   count()
