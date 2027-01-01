@@ -68,7 +68,7 @@ function Feast({ look, k, glow, kind }: { look: Look; k: Ink; glow: string; kind
   }
 }
 /** 節慶自己有主角時，地方退到後面：市集在雪山下，雪雕、花燈、熱氣球在空地上，天燈在山邊。 */
-const stage = (kind: Place['scene'], look: Look) => (look === 'market' ? 'peak' : look === 'snow' || look === 'float' || look === 'balloon' || (look === 'lantern' && kind === 'sea') ? 'field' : kind)
+const stage = (kind: Place['scene'], look: Look) => (look === 'market' ? 'peak' : look === 'hanging' && kind === 'palm' ? 'canal' : look === 'snow' || look === 'float' || look === 'balloon' || (look === 'lantern' && kind === 'sea') ? 'field' : kind)
 export function FestiveScene({ kind, look }: { kind: Place['scene']; look: Look }) {
   const id = useId(), k = INK[look], night = NIGHT.includes(look), glow = `url(#${id}g)`
   const stars: ComponentChildren = night && <g fill="#fff" opacity=".7">{[[30, 42], [56, 30], [98, 50], [140, 24], [188, 44], [226, 26], [268, 40], [300, 62], [18, 74]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="1.300" />)}</g>
