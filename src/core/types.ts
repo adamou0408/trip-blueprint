@@ -16,7 +16,16 @@ export interface CostLine { range: Range; status: CostStatus; basis: string; sou
 export interface Decision {
   id: string; station: StationId; choice: string; rejected: string; reason: string; source: string; at: string; by: string
 }
-export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string }
+export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string; /** 從哪個願望來的 */ from?: string }
+/** 許願和參考來源：一句話、連結或截圖。level 由規劃者決定。 */
+export interface Hope {
+  id: string; kind: 'hint' | 'link' | 'shot'; text: string; url: string
+  /** 圖片另外存，這裡只放編號 */
+  shot: string
+  level: 'must' | 'want' | 'ref'; by: string; at: string
+  /** 人自己標記已經滿足 */
+  done: boolean
+}
 export interface Item {
   id: string; time: string; title: string; why: string; cost: Costs; prep: string[]; onDay: string[]; backup: string
   /** 已訂好、不能動；臨時改行程時要避開 */
@@ -53,6 +62,7 @@ export interface Trip {
   checks: Record<string, { by: string; at: string }>
   decisions: Decision[]
   spots: Spot[]
+  hopes: Hope[]
   plan: Day[]
   deadlines: Deadline[]
   proposals: Proposal[]

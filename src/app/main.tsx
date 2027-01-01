@@ -7,6 +7,7 @@ import type { statusOf } from '../core/status'
 import { OPEN_STATIONS, templateOf } from '../core/template'
 import type { StationId, Trip } from '../core/types'
 import { Icon, Scene } from './art'
+import { Hopes } from './hopes'
 import { Book, Daily, Gate, Money, Needs, Pick, Ready, Route, Sights } from './stations'
 import { act, deleteTrip, exportTrip, newTrip, openExample, openTrip, query, setRole, useStore } from './store'
 import { AddLine, Card } from './ui'
@@ -58,6 +59,7 @@ function TripHome({ trip, go, edit }: { trip: Trip; go: (s: StationId) => void; 
       <div><input class="title" aria-label="旅行名稱" disabled={!edit} maxLength={60} value={trip.name} onChange={(e) => act('trip.rename', { name: e.currentTarget.value.trim() || trip.name })} /><p>{trip.stops[0] ? trip.stops.map((x) => x.name).join(' → ') : '還沒選地方'}，{trip.days} 天，{trip.members.length} 人{trip.example && '（虛構範例）'}</p></div></header>
     {s.next ? <button class="primary wide big" onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : ''}{s.next.name}<Icon n="next" /></button> : <p class="finished"><Icon n="check" size={28} />可以出門了</p>}
     <Ask trip={trip} go={go} />
+    <Hopes trip={trip} edit={edit} />
     <RouteMap trip={trip} next={s.next?.id} go={go} />
     <Card title="大家的提議" icon="chat">
       {trip.proposals.map((p) => <div class="due" key={p.id}><span>{p.text}<small>{p.by}{p.status === 'accepted' ? '，已採用' : p.status === 'declined' ? '，不採用' : ''}</small></span>{edit && p.status === 'open' && <><button aria-label="採用" onClick={() => act('proposal.answer', { id: p.id, accept: true })}><Icon n="check" /></button><button aria-label="不採用" onClick={() => act('proposal.answer', { id: p.id, accept: false })}><Icon n="close" /></button></>}</div>)}
@@ -77,6 +79,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
     <nav class="rail" aria-label="各站">{OPEN_STATIONS.map((s) => <button key={s} class={trip.steps[s].status} aria-current={s === id ? 'step' : undefined} aria-label={templateOf(trip.template).stations.find((x) => x.id === s)!.name} onClick={() => go(s)}><Icon n={s} size={20} /></button>)}</nav>
     <h1 tabIndex={-1}>{templateOf(trip.template).stations[i]!.name}</h1>
     <V trip={trip} edit={edit} />
+    {(id === 'sights' || (id === 'daily' && query<Status>(trip, 'trip.status').mustLeft > 0)) && <Hopes trip={trip} edit={edit} />}
     <Gate trip={trip} station={id} />
     {(ds.length > 0 || edit) && <Card title="為什麼這樣決定" icon="log">{ds.map((d) => <div class="why" key={d.id}><b>{d.choice}</b>{d.reason && <span>{d.reason}</span>}{d.rejected && <small>沒選：{d.rejected}</small>}</div>)}{edit && <AddLine label="記一個決定" placeholder="記一個決定" onAdd={(choice) => act('decision.add', { station: id, choice })} />}</Card>}
     <div class="bottom">

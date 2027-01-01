@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ActionError, createTrip, execute, type Ctx } from '../core/actions'
 import { playExample } from '../core/examples'
+import { dropShots, sweepShots } from './shots'
 import type { Role, StationId, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
@@ -10,10 +11,12 @@ function load(): State {
   const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips, current: d.current ?? null } : empty
+    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map((t: Trip) => ({ ...t, hopes: t.hopes ?? [] })), current: d.current ?? null } : empty
   } catch { return empty }
 }
 let state = load()
+// 沒有行程在用的截圖，下次打開就清掉；當次還能復原
+void sweepShots(state.trips.flatMap((t) => t.hopes.map((h) => h.shot)).filter(Boolean))
 const subs = new Set<() => void>()
 function set(patch: Partial<State>) {
   state = { ...state, ...patch }
@@ -60,7 +63,10 @@ export function openExample(id: string, until: StationId = 'daily') {
 export const openTrip = (id: string | null) => set({ current: id })
 export const setRole = (role: Role) => set({ role })
 /** 刪除只能由人在畫面上做，AI 沒有這個功能。 */
-export const deleteTrip = (id: string) => set({ trips: state.trips.filter((t) => t.id !== id), current: null })
+export function deleteTrip(id: string) {
+  void dropShots(state.trips.find((t) => t.id === id)?.hopes.map((h) => h.shot).filter(Boolean) ?? [])
+  set({ trips: state.trips.filter((t) => t.id !== id), current: null })
+}
 export function exportTrip(t: Trip) {
   const a = document.createElement('a')
   const url = URL.createObjectURL(new Blob([JSON.stringify(query(t, 'trip.export'), null, 2)], { type: 'application/json' }))

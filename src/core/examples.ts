@@ -41,7 +41,13 @@ export function playExample(id: string, ctx: Ctx, until: StationId = 'ready'): T
       for (const k of ['move', 'stay'] as CostKey[]) run('cost.set', { key: k, low: p[k] + (e.extra[k] ?? 0), status: 'booked', source: '虛構訂單' })
       run('deadline.add', { title: '住宿免費取消', date: '2027-06-25', ifMissed: '要付第一晚' })
     },
-    sights() { for (const s of e.spots) run('spot.add', s) },
+    sights() {
+      // 第一個排得進去的必去，示範「許願 → 景點 → 行程」
+      const star = e.spots.find((s) => s.kind === 'must' && e.days.some((d) => d.title.includes(s.name) || d.items.some((i) => i.title.includes(s.name))))
+      if (star) { run('hope.add', { text: star.name, level: 'must' }); run('hope.pick', { id: t.hopes[0]!.id, name: star.name }) }
+      for (const s of e.spots) if (s !== star) run('spot.add', s)
+      if (star?.rain) run('spot.update', { id: t.spots[0]!.id, rain: true })
+    },
     daily() {
       for (const { items, ...d } of e.days) {
         run('day.add', d)

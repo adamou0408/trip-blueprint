@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { diff, revert } from './diff'
 import { compare, estimate, legsOf } from './estimate'
+import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn } from './hopes'
 import { PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
 import { scaffold } from './scaffold'
 import { budget, range, statusOf } from './status'
@@ -45,6 +46,7 @@ const costs = z.partialRecord(costKey, money)
 const wish = z.enum(['city', 'nature', 'sea'])
 const placeId = z.enum(PLACES.map((p) => p.id) as [string, ...string[]])
 const dayKind = z.enum(['move', 'main', 'easy', 'rest'])
+const level = z.enum(['must', 'want', 'ref'])
 const none = z.object({})
 const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
@@ -123,6 +125,49 @@ export const ACTIONS: Record<string, Action> = {
   'places.compare': def({
     title: '比較去哪裡', level: 'read', roles: ALL, input: z.object({ budget: money.nullable().default(null) }),
     run: (t, i) => compare(t.members, t.days, t.wish, i.budget ?? t.cap),
+  }),
+
+  'hope.list': def({ title: '許願和參考來源，排進去了沒', level: 'read', roles: PC, input: none, run: (t) => hopeList(t) }),
+  'plan.unplaced': def({ title: '還有什麼沒排進行程', level: 'read', roles: PC, input: none, run: (t) => unplaced(t) }),
+
+  // ── 許願和參考 ──
+  'hope.add': def({
+    title: '許願或加參考來源', level: 'write', roles: PC,
+    input: z.object({ text: text(2000).default(''), shot: z.string().regex(/^[\w-]{0,40}$/).default(''), level: level.default('want') }),
+    run(t, i, ctx) {
+      if (!i.text && !i.shot) throw new ActionError('invalid', '先說一句話、貼連結或放截圖')
+      if (i.level === 'must' && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '「一定要」由規劃者決定')
+      if (t.hopes.length >= 200) throw new ActionError('invalid', '最多 200 個，先整理一下')
+      const url = urlIn(i.text)
+      t.hopes.push({ id: ctx.newId(), kind: i.shot ? 'shot' : url ? 'link' : 'hint', text: i.text, url, shot: i.shot, level: i.level, by: ctx.actor.name, at: ctx.now(), done: false })
+      if (i.level === 'must') touch(t, 'daily')
+      return `${LEVEL_NAME[i.level]}：${hopeTitle(t.hopes.at(-1)!)}`
+    },
+  }),
+  'hope.update': def({
+    title: '改許願的重要程度', level: 'write', roles: P, input: z.object({ id: z.string(), text: text(2000).optional(), level: level.optional(), done: z.boolean().optional() }),
+    run(t, { id, ...i }) {
+      const h = find(t.hopes, id, '願望')
+      if (i.text === '' && !h.shot) throw new ActionError('invalid', '內容不能空白')
+      Object.assign(h, i)
+      if (i.text !== undefined) { h.url = urlIn(i.text); if (!h.shot) h.kind = h.url ? 'link' : 'hint' }
+      if (h.level === 'must' && hopeState(t, h) !== 'placed') touch(t, 'daily')
+      return `${LEVEL_NAME[h.level]}：${hopeTitle(h)}${h.done ? '（已滿足）' : ''}`
+    },
+  }),
+  'hope.pick': def({
+    title: '從參考來源挑出景點', level: 'write', roles: P, input: z.object({ id: z.string(), name, type: z.enum(['sight', 'food']).default('sight') }),
+    run(t, i, ctx) {
+      const h = find(t.hopes, i.id, '願望')
+      if (t.spots.some((s) => s.name === i.name)) throw new ActionError('invalid', `${i.name}已經在清單裡`)
+      t.spots.push({ id: ctx.newId(), name: i.name, type: i.type, kind: h.level === 'must' ? 'must' : 'maybe', rain: false, note: '', from: h.id })
+      touch(t, 'sights')
+      return `加入${i.name}`
+    },
+  }),
+  'hope.remove': def({
+    title: '拿掉願望', level: 'write', roles: P, input: z.object({ id: z.string() }),
+    run(t, i) { const h = find(t.hopes, i.id, '願望'); t.hopes = t.hopes.filter((x) => x !== h); return `拿掉：${hopeTitle(h)}` },
   }),
 
   // ── 挑國家 ──
@@ -382,6 +427,8 @@ export function blockers(t: Trip, s: StationId): string[] {
   if (s === 'route' && !t.start) out.push('還沒選出發日')
   if (s === 'sights' && !t.spots.some((x) => x.kind === 'must')) out.push('至少選一個必去')
   if ((s === 'daily' || s === 'ready') && t.plan.length !== t.days) out.push(`行程有 ${t.plan.length} 天，旅行是 ${t.days} 天`)
+  const wanted = s === 'daily' ? mustLeft(t) : []
+  if (wanted[0]) out.push(`「${hopeTitle(wanted[0]).slice(0, 10)}」${wanted.length > 1 ? `等 ${wanted.length} 個` : ''}一定要的還沒排`)
   if (s === 'ready') {
     const left = OPEN_STATIONS.slice(0, -1).filter((x) => t.steps[x].status !== 'done')
     if (left.length) out.push(`前面還有 ${left.length} 站沒確認`)
@@ -397,7 +444,7 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wish: 'city', start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], plan: [], deadlines: [], proposals: [], log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary: '開始規劃', changes: [] })

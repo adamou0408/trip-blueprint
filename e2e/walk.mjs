@@ -11,6 +11,8 @@ try {
   for (const [place, days] of [['台灣', 3], ['日本', 6]]) {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW', hasTouch: true })).newPage()
     page.setDefaultTimeout(5000)
+    // 假的語音服務，只測按鈕和填字
+    await page.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: '看夕陽' }]] }); this.onend?.() }, 50) } stop() {} } })
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     taps = 0
@@ -24,6 +26,14 @@ try {
     await page.goto('http://localhost:4179/')
     await shot('0首頁')
     await tap(btn('開始一趟旅行'))
+    // 許願：用說的、貼連結、放截圖
+    const box = page.getByLabel('許願或參考')
+    await tap(btn('用說的許願')); await tap(btn('用說的許願'))
+    await page.waitForFunction(() => document.querySelector('.wishbox textarea').value === '看夕陽')
+    await tap(btn('一定要')); await tap(btn('放進清單'))
+    await box.fill('朋友的行程 https://example.com/trip'); await tap(btn('放進清單'))
+    await page.locator('.wishbox input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await page.screenshot() })
+    await tap(page.locator('.hope summary', { hasText: '截圖' })); await page.locator('.hope img').first().waitFor(); await noOverflow('許願'); await shot('0許願')
     await tap(page.locator('.big'))
     await tap(btn('長輩多一位')); await tap(btn('小孩多一位'))
     await page.getByLabel('幾天').fill(String(days)); taps++
@@ -46,6 +56,7 @@ try {
     await done('5景點')
     await tap(btn(/先幫我排/, false))
     await tap(page.locator('.line summary').first())
+    await shot('6還沒排'); await tap(btn('看夕陽'))
     await done('6每日')
     // 每天的準備收在折疊裡，一天一天打開
     for (const d of await page.locator('.prep').all()) { if (!(await d.getAttribute('open').then((x) => x !== null))) await tap(d.locator('summary')); await gate() }

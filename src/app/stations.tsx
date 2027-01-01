@@ -193,6 +193,7 @@ export function Daily({ trip, edit }: P) {
 }
 function DayView({ trip, day, n, edit, go }: P & { day: Day; n: number; go: (n: number) => void }) {
   const [time, setTime] = useState('10:00')
+  const left = query<{ name: string; must: boolean }[]>(trip, 'plan.unplaced')
   return <Card cls={`day ${day.kind}`}>
     <fieldset disabled={!edit}>
       <input class="title" aria-label="這天的主題" maxLength={60} value={day.title} onChange={(e) => act('day.update', { id: day.id, title: e.currentTarget.value.trim() || day.title })} />
@@ -200,6 +201,7 @@ function DayView({ trip, day, n, edit, go }: P & { day: Day; n: number; go: (n: 
     </fieldset>
     {day.note && <p class="hint">{day.note}</p>}
     <ol class="line">{day.items.map((i) => <ItemView key={i.id} item={i} edit={edit} where={trip.stops[0]?.name ?? ''} />)}</ol>
+    {edit && left.length > 0 && <><p class="hint">還沒排進去，點一下排在 {time}</p><div class="chips left">{left.slice(0, 12).map((x) => <button key={x.name} class={x.must ? 'must' : ''} onClick={() => act('item.add', { day: day.id, time, title: x.name })}>{x.must && <Icon n="heart" size={18} />}{x.name}</button>)}</div></>}
     {edit && <><div class="addtime"><input type="time" aria-label="幾點" value={time} onInput={(e) => setTime(e.currentTarget.value)} /><AddLine label="加一件事" placeholder="做什麼" onAdd={(title) => act('item.add', { day: day.id, time, title })} /></div>
       <div class="tools"><button disabled={n === 0} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n - 1]!.id })) go(n - 1) }}><Icon n="back" />往前</button><button disabled={n === trip.plan.length - 1} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n + 1]!.id })) go(n + 1) }}>往後<Icon n="next" /></button><button onClick={() => act('day.remove', { id: day.id })}><Icon n="trash" />拿掉這天</button></div></>}
   </Card>

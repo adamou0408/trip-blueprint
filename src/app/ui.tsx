@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import type { CostKey, Range, Trip } from '../core/types'
 import { Icon } from './art'
 import { act } from './store'
+import { Mic } from './voice'
 
 export const wan = (n: number) => (n >= 10000 ? `${+(n / 10000).toFixed(n < 100000 ? 1 : 0)}萬` : n.toLocaleString('en-US'))
 export const span = (r: Range) => (r[0] === r[1] ? wan(r[0]) : `${wan(r[0])}–${wan(r[1])}`)
@@ -37,6 +38,6 @@ export const Card = ({ title, icon, children, cls = '' }: { title?: string; icon
 /** 送出後才清空，失敗時保留已經打的字。 */
 export function AddLine({ placeholder, onAdd, label }: { placeholder: string; label: string; onAdd: (v: string) => boolean }) {
   const [v, set] = useState('')
-  return <form class="add" onSubmit={(e) => { e.preventDefault(); if (v.trim() && onAdd(v.trim())) set('') }}><input aria-label={label} value={v} maxLength={60} placeholder={placeholder} onInput={(e) => set(e.currentTarget.value)} /><button aria-label={label}><Icon n="plus" /></button></form>
+  return <form class="add" onSubmit={(e) => { e.preventDefault(); if (v.trim() && onAdd(v.trim())) set('') }}><input aria-label={label} value={v} maxLength={60} placeholder={placeholder} onInput={(e) => set(e.currentTarget.value)} /><Mic label={`用說的${label}`} onText={(x) => set((v + x).slice(0, 60))} /><button aria-label={label}><Icon n="plus" /></button></form>
 }
 export const mapsLink = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`

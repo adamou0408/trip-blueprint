@@ -1,4 +1,5 @@
 import { sum } from './estimate'
+import { mustLeft } from './hopes'
 import { OPEN_STATIONS, openChecks, templateOf } from './template'
 import type { CostKey, Range, StationId, Trip } from './types'
 
@@ -36,6 +37,8 @@ export function statusOf(t: Trip) {
     skipped: stations.filter((s) => s.status === 'skipped').map((s) => s.name),
     open: stations.reduce((n, s) => n + s.open, 0),
     proposals: t.proposals.filter((p) => p.status === 'open').length,
+    /** 還沒排進行程的「一定要」 */
+    mustLeft: mustLeft(t).length,
     deadline: t.deadlines[0] ?? null,
     range: range(t),
     ready: done === stations.length,

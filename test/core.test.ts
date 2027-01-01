@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, type Ctx } from '../src/core/actions'
 import { compare, estimate } from '../src/core/estimate'
 import { EXAMPLES, playExample } from '../src/core/examples'
+import { hints, hopeList, unplaced } from '../src/core/hopes'
 import { budget, statusOf } from '../src/core/status'
 import { openChecks } from '../src/core/template'
 import type { Role, Trip, Via } from '../src/core/types'
@@ -81,6 +82,7 @@ describe('安全感', () => {
     const edits: [string, unknown][] = [
       ['trip.setBasics', { days: 9, elder: 0 }], ['place.choose', { place: 'italy' }], ['item.update', { id: i.id, prep: ['新的'] }],
       ['item.useBackup', { id: i.id }], ['day.remove', { id: d.id }], ['day.swap', { a: d.id, b: full.plan[1]!.id }], ['groups.set', { groups: [] }],
+      ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['check.set', { id: 'pick.1', done: false }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
@@ -104,6 +106,49 @@ describe('安全感', () => {
   it('改了準備事項，舊的勾會清掉', () => {
     const i = full.plan[0]!.items[0]!
     expect(openChecks(run(full, 'item.update', { id: i.id, prep: ['新的'] }), 'ready').map((c) => c.text)).toEqual(['新的'])
+  })
+})
+
+describe('許願和參考來源', () => {
+  const base = playExample('seaside', P, 'daily')
+  const add = (t: Trip, input: object, c = P) => run(t, 'hope.add', input, c)
+  const last = (t: Trip) => hopeList(t).at(-1)!
+  it('一句話、連結、截圖都收，自己分得出來', () => {
+    expect(last(add(base, { text: '想看夕陽' })).kind).toBe('hint')
+    expect(last(add(base, { text: '參考這個 https://example.com/a?b=1，很棒' }))).toMatchObject({ kind: 'link', url: 'https://example.com/a?b=1' })
+    expect(last(add(base, { shot: 'abc' })).kind).toBe('shot')
+    expect(last(add(base, { text: 'javascript:alert(1)' })).url).toBe('')
+    expect(code(() => add(base, {}))).toBe('invalid')
+  })
+  it('貼上的行程切成可以點的名字', () => {
+    expect(hints(last(add(base, { text: 'Day 1：老街、燈塔\n2. 市集 → 101 大樓\n10:30 看海 https://example.com/x' })))).toEqual(['老街', '燈塔', '市集', '101 大樓', '10:30 看海'])
+  })
+  it('「一定要」沒排進去就不能確認每日行程，排了就可以', () => {
+    let t = add(base, { text: '看螢火蟲', level: 'must' })
+    expect(blockers(t, 'daily').join()).toContain('一定要')
+    expect(unplaced(t)).toContainEqual({ name: '看螢火蟲', must: true })
+    t = run(t, 'item.add', { day: t.plan[0]!.id, time: '19:00', title: '看螢火蟲' })
+    expect(last(t).state).toBe('placed')
+    expect(blockers(t, 'daily').join()).not.toContain('一定要')
+  })
+  it('從參考挑出的景點記得來源，全部排進去才算滿足', () => {
+    let t = add(base, { text: 'https://example.com', level: 'must' })
+    const id = last(t).id
+    t = run(run(t, 'hope.pick', { id, name: '甲地' }), 'hope.pick', { id, name: '乙地' })
+    expect(t.spots.filter((s) => s.from === id && s.kind === 'must')).toHaveLength(2)
+    t = run(t, 'item.add', { day: t.plan[0]!.id, time: '19:00', title: '甲地' })
+    expect(last(t).state).toBe('picked')
+    expect(last(run(t, 'hope.update', { id, done: true })).state).toBe('placed')
+  })
+  it('確認後才加「一定要」，每日行程要重新確認', () => {
+    const t = add(playExample('seaside', P), { text: '看螢火蟲', level: 'must' })
+    expect(t.steps.daily.status).toBe('recheck')
+    expect(t.steps.sights.status).toBe('done')
+  })
+  it('家人可以許願，重要程度由規劃者決定', () => {
+    const fam = ctx('companion')
+    expect(last(add(base, { text: '吃冰' }, fam)).level).toBe('want')
+    expect(code(() => add(base, { text: '吃冰', level: 'must' }, fam))).toBe('forbidden')
   })
 })
 
