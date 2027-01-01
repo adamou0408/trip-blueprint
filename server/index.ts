@@ -2,6 +2,7 @@ import { ai } from './ai'
 import type { Claude } from './brain'
 import { serve } from './mcp'
 import { mine, people, personOf, tripsOf } from './people'
+import { weather } from './weather'
 import { ids } from '../src/core/ids'
 import { ActionError, clash, confirm, createTrip, execute, upgrade, type Actor, type Ctx } from '../src/core/actions'
 import type { Call, LogEntry, Role, Trip, Via } from '../src/core/types'
@@ -181,6 +182,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   const path = new URL(req.url).pathname
   try {
     if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE, ai: !!env.AI })
+    if (path === '/api/weather' && req.method === 'GET') return await weather(new URL(req.url))
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
     if (path === '/api/shared' && (req.method === 'GET' || req.method === 'POST')) return await shared(req, env)
     const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key|mine|ai|chat|fill)$/)

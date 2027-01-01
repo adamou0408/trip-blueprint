@@ -42,6 +42,6 @@ export function AddLine({ placeholder, onAdd, label, draft }: { placeholder: str
   const [v, set, old] = useDraft(`${useStore().current}/${draft ?? label}`)
   return <form class="add" onSubmit={(e) => { e.preventDefault(); if (v.trim() && onAdd(v.trim())) set('') }}><input aria-label={label} value={v} maxLength={60} placeholder={placeholder} onInput={(e) => set(e.currentTarget.value)} /><Mic label={`用說的${label}`} onText={(x) => set((v + x).slice(0, 60))} /><button aria-label={label}><Icon n="plus" /></button>{old && v && <small class="kept">上次打到一半，幫你留著</small>}</form>
 }
-export const guess = (t: string) => (/餐|吃|市場|夜市/.test(t) ? 'food' : /火車|飛|搭|開車|機場|公車|車站|回家|出發/.test(t) ? 'move' : /入住|退房|旅館|民宿/.test(t) ? 'stay' : /休息|午睡/.test(t) ? 'rest' : /明天|家長會/.test(t) ? 'chat' : 'main')
+export { guess } from '../core/kind'
 export const driveLink = (q: string) => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(q)}`
 export const mapsLink = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`

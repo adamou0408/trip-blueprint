@@ -9,7 +9,7 @@
     "start": "node build/node.js",
     "try": "npm run build && node server/try.mjs",
     "test": "vitest run",
-    "e2e": "node e2e/walk.mjs && node --no-warnings e2e/cloud.mjs"
+    "e2e": "node e2e/walk.mjs && node --no-warnings e2e/cloud.mjs && node --no-warnings e2e/road.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

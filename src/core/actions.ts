@@ -10,7 +10,9 @@ import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn }
 import { OTHER, PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
 import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
-import { nowOf, weatherOf } from './road'
+import { plansFor } from './planb'
+import { nowOf } from './road'
+import { askFor } from './weather'
 import { CARE, CARES, isOff, oldCares } from './cares'
 import { review, reviewGaps } from './review'
 import { versus } from './versus'
@@ -217,7 +219,12 @@ export const ACTIONS: Record<string, Action> = {
   'trip.now': def({
     title: '下一件事是什麼', level: 'read', roles: ALL, input: z.object({ at: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d/) }), run: (t, i) => nowOf(t, i.at),
   }),
-  'trip.weather': def({ title: '某一天的天氣（模擬）', level: 'read', roles: ALL, input: z.object({ day: z.number().int().min(1).max(60) }), run: (t, i) => weatherOf(t, i.day) }),
+  'trip.weather': def({ title: '某一天要查哪裡的天氣', level: 'read', roles: ALL, input: z.object({ day: z.number().int().min(1).max(60) }), run: (t, i) => askFor(t, i.day) }),
+  'trip.planb': def({
+    title: '下雨了或累了，怎麼改', level: 'read', roles: PC,
+    input: z.object({ at: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d/), why: z.enum(['rain', 'tired']), /** 查到的預報，一天一筆 */ sky: z.array(z.object({ date: day, sky: z.enum(['sun', 'cloud', 'rain', 'snow', 'storm']), low: z.number(), high: z.number(), wet: z.object({ from: time, to: time }).nullable() })).max(16).default([]) }),
+    run: (t, i) => plansFor(t, i.at, i.why, i.sky),
+  }),
   'places.compare': def({
     title: '比較去哪裡', level: 'read', roles: ALL, input: z.object({ budget: money.nullable().default(null) }),
     run(t, i, ctx) {
@@ -710,6 +717,41 @@ export const ACTIONS: Record<string, Action> = {
       // 旅途中臨時換備案，不用把出門前的站再確認一次
       if (t.steps.ready.status !== 'done') touch(t, 'daily')
       return `${old}改用備案`
+    },
+  }),
+  'day.adapt': def({
+    title: '臨時改這一天', level: 'write', roles: PC, whole: () => ['plan'],
+    input: z.object({
+      day: z.string(), label: name,
+      edits: z.array(z.object({ id: z.string(), title: name.optional(), time: time.optional(), day: z.string().optional(), skip: z.literal(true).optional() })).max(40).default([]),
+      add: z.array(z.object({ time, title: name })).max(5).default([]),
+    }).refine((i) => i.edits.length + i.add.length > 0),
+    run(t, i, ctx) {
+      const today = dayAt(t, i.day)
+      for (const e of i.edits) {
+        const { day: d, item } = itemAt(t, e.id)
+        if (item.fixed) throw new ActionError('blocked', `「${item.title}」已經訂好，不能臨時改`)
+        if (t.progress[item.id]) throw new ActionError('stale', `「${item.title}」已經做完或跳過了，再看一次`)
+        if (e.time) item.time = e.time
+        if (e.title && e.title !== item.title) {
+          // 換成別的：花費和要帶的是原本那個的，不留著誤導；原本的當備案
+          if (d.title === item.title) d.title = e.title
+          Object.assign(item, { backup: item.title, title: e.title, why: '', cost: {}, prep: [], onDay: [] }); clearItemChecks(t, item.id)
+        }
+        if (e.skip) t.progress[item.id] = { by: ctx.actor.name, at: ctx.now(), skip: true }
+        if (e.day && e.day !== d.id) {
+          const to = dayAt(t, e.day), gone = d.title === item.title
+          d.items = d.items.filter((x) => x !== item); to.items.push(item)
+          // 那天的名字就是這件事的話，等對調的那件搬進來再換
+          if (gone) d.title = i.edits.map((x) => x.day === d.id && itemAt(t, x.id).item.title).find(Boolean) || '自由安排'
+        }
+      }
+      for (const a of i.add) today.items.push({ id: ctx.newId(), ...a, why: '', cost: {}, prep: [], onDay: [], backup: '', fixed: false })
+      if (t.plan.some((d) => d.items.length > 40)) throw new ActionError('invalid', '一天最多 40 件事')
+      for (const d of t.plan) d.items.sort(byTime)
+      // 旅途中臨時改，不用把出門前的站再確認一次
+      if (t.steps.ready.status !== 'done') touch(t, 'daily')
+      return `第 ${t.plan.indexOf(today) + 1} 天：${i.label}`
     },
   }),
   'item.remove': def({

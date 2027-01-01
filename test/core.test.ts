@@ -98,7 +98,7 @@ describe('安全感', () => {
     const d = full.plan[0]!, i = d.items[0]!
     const edits: [string, unknown][] = [
       ['trip.setBasics', { days: 9, elder: 0 }], ['place.choose', { place: 'italy' }], ['item.update', { id: i.id, prep: ['新的'] }],
-      ['item.useBackup', { id: i.id }], ['day.remove', { id: d.id }], ['day.swap', { a: d.id, b: full.plan[1]!.id }], ['groups.set', { groups: [] }],
+      ['item.useBackup', { id: i.id }], ['day.adapt', { day: d.id, label: '改', edits: [{ id: i.id, title: '室內', time: '11:11' }, { id: d.items[1]!.id, skip: true }, { id: d.items[2]!.id, day: full.plan[1]!.id }], add: [{ time: '12:00', title: '休息' }] }], ['day.remove', { id: d.id }], ['day.swap', { a: d.id, b: full.plan[1]!.id }], ['groups.set', { groups: [] }],
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
       ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { watch: { nap: 'must', walk: 'off' }, maxHours: 4 }], ['fact.set', { place: 'japan', key: 'air', tone: 'good', text: '沒有燒田' }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],

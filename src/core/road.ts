@@ -31,10 +31,3 @@ export function nowOf(t: Trip, at: string): Now {
   const plan = t.plan[n + 1]
   return { phase: 'during', toGo: 0, day: n + 1, today, next, minutes: next ? mins(next.time) - mins(at.slice(11, 16)) : null, then: left[1] ?? null, tomorrow: plan ? { day: n + 2, plan } : null }
 }
-
-export interface Weather { kind: 'sun' | 'cloud' | 'rain'; simulated: true }
-/** 模擬的天氣：同一天同一地永遠一樣。之後換成真的氣象資料。 */
-export function weatherOf(t: Trip, day: number): Weather {
-  const seed = [...`${t.stops[0]?.place}${t.start}`].reduce((n, c) => n + c.charCodeAt(0), 0) + day
-  return { kind: (['sun', 'rain', 'sun', 'cloud'] as const)[seed % 4]!, simulated: true }
-}
