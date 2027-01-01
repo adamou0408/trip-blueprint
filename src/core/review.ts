@@ -1,15 +1,18 @@
 import { kmApart, moveOn, spotStop, stopOn } from './legs'
 import { addDays } from './road'
+import { overBy } from './pace'
 import type { Call, Day, Item, Spot, Trip } from './types'
 
 /** 幫我看行程順不順：只用行程和查到的資料，沒有的資料不判斷。 */
-export interface Finding { id: string; day: number; kind: 'town' | 'go' | 'closed' | 'far' | 'rush' | 'clash' | 'rest' | 'meal' | 'rain'; text: string; /** 改法，和改了會怎樣 */ fix?: { label: string; calls: Call[] } }
+export interface Finding { id: string; day: number; kind: 'town' | 'go' | 'closed' | 'far' | 'rush' | 'clash' | 'rest' | 'meal' | 'rain' | 'full' | 'none'; text: string; /** 改法，和改了會怎樣 */ fix?: { label: string; calls: Call[] } }
 const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5)
 const clock = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
 const WEEK = '日一二三四五六'
-const MEAL = /餐|吃|市場|夜市/, LOGI = /火車|飛機|搭|開車|機場|公車|車站|回家|出發|入境|入住|退房|行李|休息|午睡|明天|早餐|回房/
+const MEAL = /餐|吃|市場|夜市/, LOGI = /火車|飛機|搭|開車|機場|公車|車站|回家|出發|入境|入住|退房|行李|休息|午睡|明天|早餐|回房/, LOOSE = /^(?:附近走走|今天的重點|睡晚一點)$/
+/** 只有一個名字、還沒決定去哪裡的。 */
+export const isVague = (title: string) => LOOSE.test(title.trim())
 const spotOf = (t: Trip, i: Item): Spot | undefined => t.spots.find((s) => i.title.includes(s.name))
-const isSight = (t: Trip, i: Item) => !!spotOf(t, i) || !(MEAL.test(i.title) || LOGI.test(i.title))
+const isSight = (t: Trip, i: Item) => !!spotOf(t, i) || !(isVague(i.title) || MEAL.test(i.title) || LOGI.test(i.title))
 const weekday = (t: Trip, n: number) => new Date(`${addDays(t.start, n)}T00:00:00Z`).getUTCDay()
 /** 空著的整點，從 from 往後找。 */
 function free(d: Day, from: number, taken: number[] = []): string | null { for (let m = from; m <= 21 * 60; m += 30) if ([...d.items.map((i) => mins(i.time)), ...taken].every((x) => Math.abs(x - m) >= 30)) return clock(m); return null }
@@ -60,8 +63,18 @@ export function review(t: Trip): Finding[] {
     const main = list[0]!, s = spotOf(t, main), dry = t.spots.find((x) => x.rain && x !== s && !d.items.some((i) => spotOf(t, i) === x) && spotStop(t, x) === stopOn(t, n) && open(x, n) && (!x.at || !s?.at || kmApart(x.at, s.at) <= 30))
     if (!main.backup && !s?.rain && dry) put({ id: `rain:${d.id}`, day: n, kind: 'rain', text: `${main.title}下雨沒有備案` }, { label: `備案放${dry.name}`, calls: [{ name: 'item.update', input: { id: main.id, backup: dry.name } }] })
   })
+  // 有長輩小孩還每天排滿：挑一天只有一個地方的，下午留白
+  const over = slow ? overBy(t.plan) : 0
+  if (over > 0) {
+    const ease = t.plan.map((d, n) => ({ d, n })).filter(({ d, n }) => d.kind === 'main' && sights[n]!.length <= 1).sort((a, b) => Math.abs(a.n - t.plan.length / 2) - Math.abs(b.n - t.plan.length / 2)).slice(0, over).sort((a, b) => a.n - b.n)
+    const calls = ease.flatMap(({ d }): Call[] => { const at = d.items.some((i) => mins(i.time) >= 840 && /休息|午睡/.test(i.title)) ? null : free(d, 900); return [{ name: 'day.update', input: { id: d.id, kind: 'easy' } }, ...(at ? [{ name: 'item.add', input: { day: d.id, time: at, title: '回住處休息' } }] : [])] })
+    put({ id: 'full', day: ease[0]?.n ?? t.plan.findIndex((d) => d.kind === 'main'), kind: 'full', text: '幾乎每天都排滿，長輩小孩會累' }, ease.length ? { label: `第 ${ease.map((x) => x.n + 1).join('、')} 天只去一個地方，下午休息`, calls } : undefined)
+  }
+  for (const k of bareStops(t)) put({ id: `none:${t.stops[k]!.id}`, day: t.plan.findIndex((d, n) => stopOn(t, n) === k && d.kind !== 'move'), kind: 'none', text: `${t.stops[k]!.name}還沒有景點` })
   return out
 }
+/** 有整天待在那裡、卻一個景點都沒有的那幾站。 */
+export const bareStops = (t: Trip): number[] => t.stops.map((_, k) => k).filter((k) => { const days = t.plan.filter((d, n) => d.kind !== 'move' && stopOn(t, n) === k); return days.length > 0 && !days.some((d) => d.items.some((i) => isSight(t, i))) && !t.spots.some((s) => spotStop(t, s) === k) })
 /** 還看不出來的事，要說清楚。 */
 export const reviewGaps = (t: Trip): string[] => { const used = t.spots.filter((s) => t.plan.some((d) => d.items.some((i) => i.title.includes(s.name)))); return [used.some((s) => !s.closed) || !used.length ? '公休' : '', used.some((s) => !s.at) || !used.length ? '遠近' : '', !t.start ? '星期幾' : '', t.stops.length > 1 && used.some((s) => spotStop(t, s) === null) ? '在哪一站' : ''].filter(Boolean) }
 /** 還在開發的分支從這裡拿，留著相容。 */

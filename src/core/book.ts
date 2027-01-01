@@ -4,7 +4,7 @@ import { placeOf } from './places'
 import { kmApart } from './legs'
 import { recommend, type Board, type Scored } from './best'
 import { legScores, ON_SPOT, RIDE_NAME, type Ends, type Ride } from './ride'
-import type { CostKey, CostLine, Offer, Range, Stop, Trip } from './types'
+import type { Call, CostKey, CostLine, Offer, Range, Stop, Trip } from './types'
 
 /** 要訂的一段：一程車票機票，或一個地方住幾晚。從路線算出來，不用人自己列。 */
 export interface Slot {
@@ -43,6 +43,25 @@ export const isGround = (s: Slot) => s.kind === 'move' && !s.fly
 /** 訂好了，或是到現場再搭就好。 */
 export const handled = (o: Offer | undefined) => !!o && (o.state === 'booked' || (o.state === 'picked' && ON_SPOT.includes(o.ride ?? '')))
 export type Choice = Pick<Offer, 'title' | 'price' | 'mins' | 'refund' | 'until' | 'note' | 'url' | 'ride' | 'best' | 'why' | 'no' | 'sim'> & { id: string; old: boolean; checkedAt: string }
+/** 這一段手上有哪些可以比：AI 交的草稿排前面，再來是已經記下來、沒選的。 */
+export function choicesOf(t: Trip, s: Slot): Choice[] {
+  const d = t.drafts.find((x) => x.field === `offer:${s.id}`), got = chosenOf(t, s.id)
+  const drafts = (d?.options ?? []).flatMap((o, n): Choice[] => { const i = o.calls.find((c) => c.name === 'offer.add')?.input as Partial<Offer> | undefined; return i ? [{ id: `${d!.id}-${n}`, title: i.title ?? o.label, price: i.price ?? null, mins: i.mins ?? null, refund: i.refund ?? '', until: i.until ?? '', note: i.note ?? '', url: i.url || (o.sources[0]?.url ?? ''), ride: i.ride, best: i.best, why: i.why, no: i.no, checkedAt: o.sources[0]?.checkedAt ?? d!.at.slice(0, 10), ...(d!.sim ? { sim: true as const } : {}), old: false }] : [] })
+  return [...drafts, ...t.offers.filter((o) => o.slot === s.id && o !== got).map((o) => ({ ...o, old: !fresh(o, s) }))]
+}
+/** 還沒選，或日期改過要重選的。 */
+export const openSlots = (t: Trip) => slotsOf(t).filter((s) => { const o = chosenOf(t, s.id); return !o || !fresh(o, s) })
+/** 照推薦選這一段，要做的那一件事。 */
+export function takeCall(t: Trip, s: Slot, id: string, b: Board): Call {
+  const d = t.drafts.find((x) => x.field === `offer:${s.id}`), n = d?.options.findIndex((_, k) => id === `${d.id}-${k}`) ?? -1
+  return n >= 0 ? { name: 'draft.accept', input: { picks: [{ id: d!.id, options: [n] }] } } : t.offers.some((o) => o.id === id) ? { name: 'offer.pick', input: { id } } : { name: 'offer.add', input: wayOffer(s, id, b) }
+}
+/** 還沒選、但已經有推薦的每一段：可以一次照推薦。已經訂好的不動，留給人處理。 */
+export const suggested = (t: Trip): { slot: Slot; name: string; sim: boolean; call: Call }[] => openSlots(t).flatMap((s) => {
+  if (chosenOf(t, s.id)?.state === 'booked') return []
+  const rows = choicesOf(t, s), b = offerBoard(t, s, rows), top = b.options.find((o) => o.id === b.pick)
+  return top && !top.no ? [{ slot: s, name: top.name, sim: !!rows.find((r) => r.id === top.id)?.sim, call: takeCall(t, s, top.id, b) }] : []
+})
 /** 這一段全部看過，只推薦一個。AI 說了推薦哪一個就聽它的，不然照價格、時間、能不能退和同行的人來挑。 */
 export function offerBoard(t: Trip, s: Slot, rows: Choice[]): Board {
   const live = rows.filter((r) => !r.old && !r.no), prices = live.flatMap((r) => (r.price === null ? [] : [r.price])), times = live.flatMap((r) => (r.mins ? [r.mins] : [])), [low, high, fast] = [Math.min(...prices), Math.max(...prices), Math.min(...times)]

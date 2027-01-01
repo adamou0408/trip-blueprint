@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { hints, hopeTitle, LEVEL_NAME, placesIn, type hopeList } from '../core/hopes'
-import { clean, isSource, isSortField, oneWish, sortDrafts, sortField } from '../core/sort'
+import { asideOf, clean, isSource, isSortField, oneWish, sortDrafts, sortField } from '../core/sort'
 import type { Hope, Trip } from '../core/types'
 import { Icon } from './art'
 import { useDraft } from './draft'
@@ -27,7 +27,7 @@ function Row({ trip, h, edit }: { trip: Trip; h: ReturnType<typeof hopeList>[num
   const title = hopeTitle(h), source = isSource(trip, h), from = h.from && trip.hopes.find((x) => x.id === h.from)
   const waiting = source && !trip.drafts.some((d) => d.field === sortField(h.id)), can = waiting && sortDrafts(trip).some((d) => d.field === sortField(h.id))
   return <details class={`hope ${h.level}`}>
-    <summary><Icon n={h.type === 'food' ? 'food' : h.kind} size={22} /><span>{title}<small>{h.sim ? '示範，不是圖裡的' : from ? `從「${hopeTitle(from)}」` : h.by}</small></span>{h.sorted ? <em class="ok">看過了</em> : waiting ? <em class="mid">還沒整理</em> : h.level !== 'ref' && <em class={tone}>{word}</em>}</summary>
+    <summary><Icon n={h.type === 'food' ? 'food' : h.kind} size={22} /><span>{title}{asideOf(h.quote) && <small class="aside">{asideOf(h.quote)}</small>}<small>{h.sim ? '示範，不是圖裡的' : from ? `從「${hopeTitle(from)}」` : h.by}</small></span>{h.sorted ? <em class="ok">看過了</em> : waiting ? <em class="mid">還沒整理</em> : h.level !== 'ref' && <em class={tone}>{word}</em>}</summary>
     {h.shot && <Shot id={h.shot} />}
     {h.url && <a class="open" href={h.url} target="_blank" rel="noreferrer noopener"><Icon n="link" size={18} />{host}</a>}
     {h.quote && h.quote !== h.text && <p class="quote">{h.quote}</p>}
@@ -56,7 +56,7 @@ export function Hopes({ trip, edit, open = false }: { trip: Trip; edit: boolean;
     const text = clean(v)
     if (!text) return toast('先說一句話、貼連結或放截圖')
     const one = oneWish(text)
-    if (one) { if (act('hope.add', { text: one.text, type: one.type, level: edit ? one.level : 'want' })) set(''); return }
+    if (one) { if (act('hope.add', { text: one.text, type: one.type, quote: one.quote === one.text ? '' : one.quote, level: edit ? one.level : 'want' })) set(''); return }
     if (act('hope.add', { text, level: edit ? 'ref' : 'want' })) { set(''); if (edit) sort(/https?:\/\//i.test(text)) }
   }
   const images = async (files: File[]) => {

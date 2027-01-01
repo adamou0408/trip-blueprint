@@ -26,7 +26,7 @@ try {
     const gate = async (at) => { const c = page.locator('.card:not(.fold) [role=checkbox][aria-checked=false]'); if (at !== '7出門前' && await c.count()) errors.push(`${at}還在規劃就要打勾`); while (await c.count()) await tap(c.first()) }
     const fold = (t) => tap(page.locator('.fold > summary', { hasText: t }))
     // 每一步先看到 AI 填好的，採用就好
-    const take = async () => { const b = btn(/^採用這/, false); await page.waitForTimeout(150); if (await b.count()) await tap(b.first()) }
+    const take = async () => { const b = page.locator('.desk button.primary.big'); await page.waitForTimeout(150); if (await b.count()) await tap(b.first()) }
     const done = async (at) => { await take(); await gate(at); await noOverflow(at); await shot(at); await tap(btn('這一步好了').or(btn('好了，下一步')).or(btn('好了，回首頁')).first()) }
 
     await page.goto(`http://localhost:${port}/`)
@@ -93,23 +93,23 @@ try {
     await done('3需求')
     // 一段一段：AI 找選項、選一個、去訂、貼確認信
     // 不跨國的直接推薦一種走法；跨國的 AI 先找班次。都只看到一個，其他收著
-    const one = page.locator('.slots .bestone')
-    await one.waitFor(); if (await one.count() !== 1 || await one.locator('.bestrest').isVisible()) errors.push(`${place}交通不是只推薦一個`)
-    await noOverflow('選項'); await shot('4選項'); await one.locator('.bestmore > summary').click(); await noOverflow('其他選項'); await shot('4其他選項'); await one.locator('.bestmore > summary').click()
-    const before = await page.locator('.cost.big b').innerText(); await tap(one.locator('button.primary')); if (await page.locator('.cost.big b').innerText() !== before) errors.push('示範的價格算進花費')
+    const one = page.locator('.slots .bestone'), all = page.locator('.slots').getByRole('button', { name: /段都照推薦/ })
+    await all.waitFor(); if (await one.count()) errors.push(`${place}交通還沒點開就攤開`); if (await btn('這一步好了').count()) errors.push(`${place}交通一段都沒選就能說好了`)
+    await noOverflow('一次照推薦'); await shot('4選項'); await page.locator('.slots .head').first().click(); await one.waitFor(); await one.locator('.bestmore > summary').click(); await noOverflow('其他選項'); await shot('4其他選項'); await page.locator('.slots .head').first().click()
+    const before = await page.locator('.cost.big b').innerText(); await tap(all); await btn('這一步好了').waitFor(); if (await page.locator('.cost.big b').innerText() !== before) errors.push('示範的價格算進花費')
     await tap(page.locator('.slots .head').first()); await page.locator('a', { hasText: '去訂' }).waitFor(); await shot('4去訂'); await tap(btn('訂好了，記下來'))
     await page.getByLabel('貼上確認信').fill('訂單編號 8823910457\n總金額 TWD 9,800\n2027年3月25日 前可免費取消'); taps++; await noOverflow('確認信'); await shot('4確認信')
     await tap(btn('存起來')); await page.getByText('訂好 1/').waitFor(); await page.getByText('免費取消', { exact: false }).first().waitFor()
     if (await page.evaluate(() => JSON.stringify(localStorage).includes('8823910457'))) errors.push('訂單編號被存下來')
     // 到了當地：每一站都先推薦好，一個按鈕照用，重新整理還在
-    const around = page.locator('.around'); await tap(around.locator('button.primary.wide')); await around.getByText('選好了').waitFor(); await noOverflow('當地移動'); await shot('4當地移動')
+    const around = page.locator('.around'); await tap(around.getByRole('button', { name: /都照推薦|就這個/ })); await around.getByText('選好了').waitFor(); await noOverflow('當地移動'); await shot('4當地移動')
     await fold('直接填總額')
     for (const [k, v] of [['交通', '8000'], ['住宿', '12000']]) { await page.getByLabel(`${k}金額`).fill(v); await tap(page.locator('.costrow', { hasText: k }).getByRole('button', { name: '已訂' })) }
     await done('4交通')
     for (const s of ['夕陽海灘', '室內市集']) { await page.getByRole('textbox', { name: '加景點' }).fill(s); await tap(btn('加景點')) }
     await tap(btn('室內市集下雨也能去'))
     await done('5景點')
-    await btn(/^採用這/, false).waitFor(); await shot('6草稿'); await take()
+    await page.locator('.desk button.primary.big').waitFor(); await shot('6草稿'); await take()
     await tap(page.locator('.line summary').first())
     await shot('6還沒排'); await tap(btn('看夕陽'))
     await done('6每日')
@@ -160,8 +160,8 @@ try {
     // AI 先填：選好地方，其他先填成草稿，看過一次採用
     await tap(btn('返回')); taps = 0
     await tap(btn('開始一趟旅行')); await tap(page.locator('.big').first()); if (!await btn(`就去${place}`).count()) { await tap(page.locator('.mypick > summary')); await tap(btn(`看${place}`)) } await tap(btn(`就去${place}`)); await tap(btn('返回'))
-    await tap(btn(/^AI 先幫我填/, false)); await btn(/^採用這/, false).waitFor(); await noOverflow('草稿'); await shot('22草稿')
-    await tap(btn(/^採用這/, false)); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
+    await tap(btn(/^AI 先幫我填/, false)); await page.locator('.desk button.primary.big').waitFor(); await noOverflow('草稿'); await shot('22草稿')
+    await tap(page.locator('.desk button.primary.big')); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
     // 每一餐只推薦一家，一次採用；點開看得到其他家和沒選的原因
     await page.locator('.steps li button').nth(4).click(); taps = 0

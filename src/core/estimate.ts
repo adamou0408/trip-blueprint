@@ -71,14 +71,17 @@ export interface Candidate {
 type Ask = Pick<Trip, 'maxHours' | 'kidShare'> & CareTrip
 
 /** 同一把尺比較所有地方。排序是建議，警示照在意的事亮。 */
+const strong = (list: { state: string }[]) => list.filter((f) => f.state !== 'soft').length
 export function compare(t: Ask, set: CareSet = {}): Candidate[] {
   const family = t.members.some((m) => m.age !== 'adult')
   const costs = PLACES.map((p) => { const e = estimate([{ place: p.id, days: t.days }], t.members, t.kidShare); return e && sum(Object.values(e)) })
   const cheapest = Math.min(...costs.flatMap((r, i) => (r && PLACES[i]!.id !== 'taiwan' ? [r[0]] : [])))
+  // 每個地方都有幾件要注意的；比一般多的才亮黃燈，不然全部都亮等於沒亮
+  const usual = PLACES.map((p, i) => strong(flagsOf(p, set, { t, range: costs[i]!, cheapest }))).sort((a, b) => a - b)[PLACES.length >> 1]!
   return PLACES.map((place, i) => {
     const good: string[] = [], warn: string[] = []
     const parts = estimate([{ place: place.id, days: t.days }], t.members, t.kidShare), range = costs[i]!
-    const flags = flagsOf(place, set, { t, range, cheapest }), lit = flags.filter((f) => f.state !== 'soft').length
+    const flags = flagsOf(place, set, { t, range, cheapest }), lit = strong(flags)
     const out = t.maxHours !== null && !!place.hours && place.hours[0] > t.maxHours
     // 要注意的事只拿來微調，不會蓋過天數和預算
     let score = -Math.min(3, lit) * 0.5
@@ -93,7 +96,7 @@ export function compare(t: Ask, set: CareSet = {}): Candidate[] {
     if (place.safety === 'orange') { score -= 9; warn.push('橙色警示') }
     if (out) { score -= 20; warn.push(`飛超過 ${t.maxHours} 小時`) }
     const match = out || (fits.length > 0 && miss.length === fits.length) ? 'none' as const : miss.length ? 'some' as const : 'all' as const
-    return { place, range, parts, cheapest, score, good, warn, flags, out, fits, match, tone: place.safety === 'orange' ? 'bad' as const : lit ? 'mid' as const : 'ok' as const }
+    return { place, range, parts, cheapest, score, good, warn, flags, out, fits, match, tone: place.safety === 'orange' ? 'bad' as const : lit > usual ? 'mid' as const : 'ok' as const }
   }).sort((a, b) => RANK[a.match] - RANK[b.match] || a.fits.filter((f) => !f.ok).length - b.fits.filter((f) => !f.ok).length || b.score - a.score || fit(a.place, t.days) - fit(b.place, t.days))
 }
 /** 全部都符合的有幾個；一個都沒有時，拿掉哪一樣就會有。 */

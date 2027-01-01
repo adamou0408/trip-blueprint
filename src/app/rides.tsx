@@ -25,6 +25,6 @@ export function Around({ trip, edit }: { trip: Trip; edit: boolean }) {
   return <section class="card around" aria-label="到了當地怎麼移動"><h2 class="row"><span><Icon n="metro" />到了當地怎麼移動</span>{!open.length && <small>選好了</small>}</h2>
     {old && <p class="hint">人或路線改過，重新看過了</p>}
     {rows.map((r) => <BestOne key={r.id} title={r.title} board={r.board} icon={rideIcon} choose={edit && r.kept ? (o) => act('best.pick', { topic: r.id, id: o.id, sure: !!o.no }) : edit && !draft ? (o) => act('best.set', { boards: [{ ...r.board, options: r.board.options.map((x) => (x.id === o.id ? { ...x, no: '' } : x)), pick: o.id }] }) : undefined} />)}
-    {edit && open.length > 0 && <button class="primary wide" onClick={keep}><Icon n="check" />{open.length > 1 ? `這 ${open.length} 站都照這樣` : '就照這樣'}</button>}
+    {edit && open.length > 0 && <button class="wide" onClick={keep}><Icon n="check" />{open.length > 1 ? `${open.length} 站都照推薦` : '就這個'}</button>}
   </section>
 }

@@ -2,6 +2,8 @@ import { whereIs } from './cities'
 import { kmApart, moveOn, spotStop, stopOn } from './legs'
 import type { Day, DayKind, Item, Spot, Stop, Trip } from './types'
 
+/** 沒有指定地方，不算一個景點。 */
+export const VAGUE = '附近走走'
 const item = (id: string, time: string, title: string, o: Partial<Item> = {}): Item =>
   ({ id, time, title, why: '', cost: {}, prep: [], onDay: [], backup: '', fixed: false, ...o })
 
@@ -45,10 +47,12 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
     s ? sight(s, '15:30') : item(newId(), '16:00', '附近走走'), item(newId(), '18:30', '附近吃晚餐'), tonight(),
   ]), note: '車程還沒查，先抓一個上午' }
   }
-  const full = (k: number, s: Spot[]) => day('main', s.map((x) => x.name).join('、') || '重點日', [
-    s[0] ? sight(s[0], '09:00', s[0].rain ? '' : rainAt(k, s)?.name ?? '') : item(newId(), '09:00', '今天的重點', { prep: ['確認當天有開', '需要的話先訂票'] }),
+  const full = (k: number, s: [Spot, ...Spot[]]) => day('main', s.map((x) => x.name).join('、'), [
+    sight(s[0], '09:00', s[0].rain ? '' : rainAt(k, s)?.name ?? ''),
     item(newId(), '12:00', '午餐'), item(newId(), '14:00', '休息'), ...(s[1] ? [sight(s[1], '15:30')] : []), tonight(),
   ])
+  /** 沒有景點資料就照實說，不假裝有重點。 */
+  const blank = (k: number) => day('easy', `${t.stops[k]?.name ?? '這一站'}還沒有景點`, [item(newId(), '10:00', VAGUE), item(newId(), '12:00', '午餐'), tonight()])
   const light = () => day('easy', '附近走走', [item(newId(), '10:00', '附近走走'), item(newId(), '12:00', '午餐'), tonight()])
   const rest = () => day('rest', '休息半天', [item(newId(), '10:00', '睡晚一點'), item(newId(), '12:00', '午餐'), item(newId(), '15:00', '附近走走'), tonight()])
 
@@ -66,7 +70,7 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
   for (const n of todo) {
     const k = stopOn(t, n), q = queue.get(k) ?? [], go = moveOn(t, n), left = todo.filter((x) => x >= n && kinds.get(x) === 'main' && stopOn(t, x) === k).length
     if (go) plan.push(change(go.from, go.to, q.length > left * 2 ? q.shift() : undefined))
-    else if (kinds.get(n) === 'main') plan.push(full(k, q.splice(0, q.length > left ? 2 : 1)))
+    else if (kinds.get(n) === 'main') { const [a, ...b] = q.splice(0, q.length > left ? 2 : 1); plan.push(a ? full(k, [a, ...b]) : blank(k)) }
     else plan.push(kinds.get(n) === 'rest' ? rest() : light())
   }
   if (t.days > 1) plan.push(closing ?? leave())

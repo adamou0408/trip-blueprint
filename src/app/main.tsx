@@ -52,12 +52,12 @@ function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void;
       {desk && <Desk trip={trip} go={go} />}
       {s.next ? <button class={`${desk === 'main' ? '' : 'primary '}wide big`} onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : trip.stops.length ? '' : '先'}{s.next.name}<Icon n="next" /></button> : <button class="primary wide big" onClick={() => setTab('road')}><Icon n="check" size={28} />可以出門了<Icon n="next" /></button>}
       {trip.settled && <p class="tip"><Icon n="check" size={20} />定案了{edit ? '，只有你能直接改' : '，想改就到「大家」提議'}</p>}
-      {!trip.stops.length && <Chat trip={trip} />}
+      {!trip.stops.length && <Chat trip={trip} next={s.next} go={go} />}
       <Steps trip={trip} s={s} go={go} />
       {fest && <p class="tip"><Icon n="coin" size={20} />{fest.name}想省錢：{fest.cheap}{!fest.fixed && '。日期是估計'}</p>}
       {trip.from?.length ? <p class="tip"><Icon n="heart" size={20} />參考「{trip.from.at(-1)!.name}」</p> : null}
       {trip.stops.length > 0 && <Guide trip={trip} go={go} people={() => setTab('people')} log={log} cost={<Breakdown trip={trip} edit={edit} />} />}
-      {trip.stops.length > 0 && <Chat trip={trip} />}
+      {trip.stops.length > 0 && <Chat trip={trip} next={s.next} go={go} />}
       <Hopes trip={trip} edit={edit} />
       {boss && isLinked(trip) && <Connect />}
       {boss && <Fold title="更多" icon="other"><div class="tools foot"><button onClick={() => exportTrip(trip)}><Icon n="down" />匯出</button>{del ? <><button class="danger" onClick={() => void deleteTrip(trip.id)}>真的刪除</button><button onClick={() => setDel(false)}>留著</button></> : <button onClick={() => setDel(true)}><Icon n="trash" />刪除</button>}</div></Fold>}
@@ -90,13 +90,13 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
     <nav class="rail" aria-label="六步">{OPEN_STATIONS.map((s) => <button key={s} class={trip.steps[s].status} aria-current={s === id ? 'step' : undefined} aria-label={stationName(trip.template, s)} onClick={() => go(s)}><Icon n={s} size={20} /></button>)}</nav>
     <h1 tabIndex={-1}><small>第 {i + 1} 步</small>{stationName(trip.template, id)}</h1>
     {edit && trip.drafts.some((d) => at(d.field) === id) && <Desk trip={trip} only={id} />}
-    {V ? <V trip={trip} edit={edit} /> : <Pick trip={trip} edit={edit} next={() => go(after)} />}
+    {V ? <V trip={trip} edit={edit} goTo={go} /> : <Pick trip={trip} edit={edit} next={() => go(after)} />}
     {(id === 'sights' || (id === 'daily' && query<Status>(trip, 'trip.status').mustLeft > 0)) && <Hopes trip={trip} edit={edit} open />}
     {tip && <p class="tip"><Icon n="hint" size={20} />{tip}</p>}
     {V && <div class="bottom">
       {!edit ? <button class="primary" onClick={() => go(after)}>{after ? '下一步' : '回首頁'}</button>
         : st === 'done' ? <button class="primary" onClick={() => go(after)}><Icon n="check" />好了，{after ? '下一步' : '回首頁'}</button>
-        : pend || (id === 'sights' && !trip.spots.length) ? <button onClick={() => { if (act('station.skip', { station: id })) go(after) }}>先往下，之後再補</button>
+        : pend || (id === 'sights' && !trip.spots.length) || (id === 'book' && trip.stops.length > 0 && why.length > 0) ? <button onClick={() => { if (act('station.skip', { station: id })) go(after) }}>先往下，之後再補</button>
         : !why.length ? <button class="primary" onClick={() => { if (act('station.confirm', { station: id })) go(after) }}>這一步好了</button>
         : id === 'ready' ? <button class="primary" onClick={fix}>去補：{why[0]}</button>
         : <button class="primary later" onClick={() => { if (trip.stops.length ? act('station.skip', { station: id }) : true) go(after) }}>先往下，之後再補<small>{why[0]}</small></button>}

@@ -1,4 +1,5 @@
 import { guess } from './kind'
+import { isVague } from './review'
 import { spotStop, stopOn } from './legs'
 import { nowOf } from './road'
 import type { Day, Item, Spot, Trip } from './types'
@@ -56,7 +57,7 @@ export function plansFor(t: Trip, at: string, why: Why, sky: DaySky[] = []): Pla
   const day = n.today, date = at.slice(0, 10), now = Math.ceil(mins(at.slice(11, 16)) / 5) * 5
   const left = day.items.filter((i) => !t.progress[i.id]), free = left.filter((i) => !i.fixed), out: Plan[] = []
   const here = stopOn(t, n.day - 1)
-  const play = free.filter((i) => guess(i.title) === 'main')
+  const play = free.filter((i) => guess(i.title) === 'main' && (why === 'rain' || !isVague(i.title)))
   return (why === 'rain' ? rain() : tired()).slice(0, 3)
 
   function rain() {
@@ -78,7 +79,9 @@ export function plansFor(t: Trip, at: string, why: Why, sky: DaySky[] = []): Pla
     }
     // 雨停再去：後面要有空，而且不會太晚
     if (wet && wet.to <= '17:00' && wet.to > first.time && !left.some((i) => i !== first && mins(i.time) > mins(wet.to) - 60 && mins(i.time) < mins(wet.to) + 90)) out.push({ id: 'later', icon: 'clock', label: `等雨停，${wet.to} 再去`, note: '照預報的時間，雨可能提早或晚停', lines: [{ time: wet.to, was: `${first.time} ${first.title}`, now: first.title }], input: { day: day.id, label: '等雨停再去', edits: [{ id: first.id, time: wet.to }], add: [] } })
-    out.push({ id: 'skip', icon: 'rest', label: '這個不去了，慢慢來', note: '空出來的時間休息', ...skipAll(day, '下雨，少去一個', [first]) })
+    // 本來就沒決定去哪裡，沒有「不去了」這回事
+    if (isVague(first.title)) out.push({ id: 'skip', icon: 'rest', label: '先在住處休息', note: '今天還沒排景點，沒有要取消的', lines: [{ time: first.time, was: first.title, now: '在住處休息' }], input: { day: day.id, label: '下雨，先休息', edits: [{ id: first.id, title: '在住處休息' }], add: [] } })
+    else out.push({ id: 'skip', icon: 'rest', label: '這個不去了，慢慢來', note: '空出來的時間休息', ...skipAll(day, '下雨，少去一個', [first]) })
     return out
   }
 
