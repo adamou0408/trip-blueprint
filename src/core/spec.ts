@@ -48,7 +48,7 @@ export function fieldsOf(t: Trip): Field[] {
     } }),
     cost('move', '交通花費', `全部人來回和當地交通的總額（台幣，低到高），給兩三種走法比較`),
     cost('stay', '住宿花費', '全部晚數的總額（台幣，低到高），給兩三個地區或住宿比較，寫離車站多遠、適不適合小孩'),
-    { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
+    { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方，查到就填公休 closed（0 是星期日；天天開填空陣列）和位置 at（緯度、經度）。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
   ]
 }

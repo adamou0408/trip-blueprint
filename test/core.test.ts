@@ -420,3 +420,24 @@ describe('黃燈和比一比', () => {
     expect(names(t, 'japan')).not.toContain('typhoon'); expect(names(run(t, 'trip.setBasics', { month: 9 }), 'japan')).toContain('typhoon')
   })
 })
+
+describe('幫我排順', () => {
+  const on = (x: Partial<{ elder: number }> = {}) => run(run(run(createTrip({}, P), 'trip.setBasics', { days: 5, ...x }), 'place.choose', { place: 'japan' }), 'trip.setStart', { start: '2027-04-05' })
+  const plan = (t: Trip, ...days: [string, string[][]][]) => run(t, 'plan.fill', { days: days.map(([kind, items]) => ({ kind, title: '那天', items: items.map(([time, title]) => ({ time, title })) })) })
+  const list = (t: Trip) => (execute(t, 'plan.review', {}, P).result as { list: { id: string; kind: string; fix?: unknown }[]; gaps: string[] })
+  const lunch = ['12:00', '午餐']
+  it('碰到公休就換一天，改完沒事，一步就能復原', () => {
+    const t = plan(run(run(on(), 'spot.add', { name: '科學館', closed: [2] }), 'spot.add', { name: '城堡', closed: [] }), ['move', []], ['main', [['09:00', '科學館'], lunch]], ['main', [['09:00', '城堡'], lunch]], ['easy', []], ['move', []])
+    const f = list(t); expect(f.list.map((x) => x.kind)).toEqual(['closed'])
+    const ok = run(t, 'plan.fix', { ids: [f.list[0]!.id] }); expect(list(ok).list).toEqual([]); expect(strip(run(ok, 'trip.undo'))).toEqual(strip(t))
+  })
+  it('太遠、太趕、撞時間、沒吃飯都看得出來；已訂的不動', () => {
+    const t0 = ['A寺', 'B寺', 'C寺'].reduce((t, name, n) => run(t, 'spot.add', { name, closed: [], at: [35 + n, 135] }), on({ elder: 1 }))
+    const t = plan(t0, ['move', []], ['main', [['09:00', 'A寺'], ['09:00', 'B寺'], ['15:00', 'C寺']]], ['main', []], ['easy', []], ['move', []])
+    expect(new Set(list(t).list.map((x) => x.kind))).toEqual(new Set(['far', 'rush', 'clash', 'meal']))
+    const fixed = t.plan[1]!.items.reduce((x, i) => run(x, 'item.update', { id: i.id, fixed: true }), t)
+    expect(list(fixed).list.filter((x) => x.fix).map((x) => x.kind)).toEqual(['meal'])
+    const all = run(t, 'plan.fix', { ids: list(t).list.map((x) => x.id) }); expect(list(all).list.filter((x) => x.fix)).toEqual([])
+  })
+  it('沒有資料就說看不出來，不當成沒事', () => { const t = plan(run(on(), 'spot.add', { name: '公園' }), ['move', []], ['main', [['09:00', '公園'], lunch]], ['easy', []], ['easy', []], ['move', []]); expect(list(t)).toEqual({ list: [], gaps: ['公休', '遠近'] }) })
+})

@@ -11,6 +11,7 @@ import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
 import { nowOf, weatherOf } from './road'
 import { CARE, CARES, isOff, oldCares } from './cares'
+import { review, reviewGaps } from './review'
 import { versus } from './versus'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
@@ -69,6 +70,8 @@ const day = z.iso.date()
 const source = z.object({ title: text(80).min(1), url: z.url({ protocol: /^https$/ }).max(500), checkedAt: day })
 /** 草稿裡一次最多幾個；行程一整份算一個 */
 const callIn = z.object({ name: z.string().max(40), input: z.unknown() })
+/** 公休和位置，查到才寫 */
+const spotFacts = { closed: z.array(z.number().int().min(0).max(6)).max(7).optional(), at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() }
 const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
 }
@@ -379,12 +382,12 @@ export const ACTIONS: Record<string, Action> = {
   // ── 景點取捨 ──
   'spot.add': def({
     title: '加景點或餐廳', level: 'write', roles: PC,
-    input: z.object({ name, type: z.enum(['sight', 'food']).default('sight'), kind: z.enum(['must', 'maybe']).default('maybe'), rain: z.boolean().default(false), note: text().default('') }),
+    input: z.object({ name, type: z.enum(['sight', 'food']).default('sight'), kind: z.enum(['must', 'maybe']).default('maybe'), rain: z.boolean().default(false), note: text().default(''), ...spotFacts }),
     run(t, i, ctx) { t.spots.push({ id: ctx.newId(), ...i }); touch(t, 'sights'); return `加入${i.name}` },
   }),
   'spot.update': def({
     title: '改景點或餐廳', level: 'write', roles: PC,
-    input: z.object({ id: z.string(), kind: z.enum(['must', 'maybe']).optional(), rain: z.boolean().optional(), note: text().optional() }),
+    input: z.object({ id: z.string(), kind: z.enum(['must', 'maybe']).optional(), rain: z.boolean().optional(), note: text().optional(), ...spotFacts }),
     run(t, { id, ...i }) { const s = find(t.spots, id, '景點'); Object.assign(s, i); touch(t, 'sights'); return `更新${s.name}` },
   }),
   'spot.remove': def({ title: '拿掉景點或餐廳', level: 'write', roles: PC, input: z.object({ id: z.string() }), run(t, i) { const s = find(t.spots, i.id, '景點'); t.spots = t.spots.filter((x) => x !== s); touch(t, 'sights'); return `拿掉${s.name}` } }),
@@ -398,6 +401,20 @@ export const ACTIONS: Record<string, Action> = {
       t.plan = scaffold(t, ctx.newId)
       touch(t, 'daily')
       return `排出 ${missing} 天的初版`
+    },
+  }),
+  'plan.review': def({ title: '行程順不順、怎麼改', level: 'read', roles: PC, input: none, run: (t) => ({ list: review(t), gaps: reviewGaps(t) }) }),
+  'plan.fix': def({
+    title: '照建議把行程改順', level: 'write', roles: PC, whole: () => ['plan'], input: z.object({ ids: z.array(z.string().max(80)).min(1).max(40) }),
+    run(t, i, ctx) {
+      const said: string[] = [], before = new Set(review(t).map((f) => f.id))
+      const fix = (id: string) => { const f = review(t).find((x) => x.id === id); if (!f?.fix) return; for (const c of f.fix.calls) { const { a, input } = resolve(c, ctx); a.run(t, input, ctx) } said.push(f.fix.label) }
+      // 改了一件，後面的建議可能變了，所以每次重新看
+      i.ids.forEach(fix)
+      // 搬過去之後才少了午餐或午睡，一起補上；人本來就看到、沒選的不動
+      if (said.length) for (const f of review(t)) if (!before.has(f.id) && (f.kind === 'meal' || f.kind === 'rest')) fix(f.id)
+      if (!said.length) throw new ActionError('stale', '行程已經改過，再看一次')
+      return said.join('、')
     },
   }),
   'plan.fill': def({
