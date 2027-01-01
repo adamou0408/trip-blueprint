@@ -1,0 +1,8 @@
+{
+  // 測試環境：只放虛構資料。TEST_CODE 用 secret 設定，不寫在這裡。
+  "name": "trip-blueprint-test",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "trip-blueprint-test", "database_id": "effff868-2c93-40fc-ae1a-ec770058fe1a", "migrations_dir": "migrations" }]
+}
