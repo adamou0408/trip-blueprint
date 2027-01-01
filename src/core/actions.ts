@@ -19,6 +19,7 @@ import { isWholeCountry } from './cities'
 import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
+import { isSortField, sortField } from './sort'
 import { boardError, pickOf } from './best'
 import { kindOf, topicAt } from './topics'
 import { budget, range, statusOf } from './status'
@@ -226,13 +227,19 @@ export const ACTIONS: Record<string, Action> = {
   // ── 許願和參考 ──
   'hope.add': def({
     title: '許願或加參考來源', always: true, level: 'write', roles: PC,
-    input: z.object({ text: text(2000).default(''), shot: z.string().regex(/^[\w-]{0,40}$/).default(''), level: level.default('want') }),
+    input: z.object({ text: text(2000).default(''), shot: z.string().regex(/^[\w-]{0,40}$/).default(''), level: level.default('want'), /** 從哪個來源整理出來的 */ from: z.string().max(60).default(''), quote: text(80).default(''), type: z.enum(['sight', 'food']).optional(), sim: z.literal(true).optional() }),
     run(t, i, ctx) {
       if (!i.text && !i.shot) throw new ActionError('invalid', '先說一句話、貼連結或放截圖')
       if (i.level === 'must' && t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，先放「想要」')
       if (t.hopes.length >= 200) throw new ActionError('invalid', '最多 200 個，先整理一下')
+      if (i.from) {
+        find(t.hopes, i.from, '來源')
+        // 清單裡已經有的不重複放，也不改人標好的重要程度
+        const same = t.hopes.find((h) => h.text === i.text)
+        if (same) return `已經有：${hopeTitle(same)}`
+      }
       const url = urlIn(i.text)
-      t.hopes.push({ id: ctx.newId(), kind: i.shot ? 'shot' : url ? 'link' : 'hint', text: i.text, url, shot: i.shot, level: i.level, by: ctx.actor.name, at: ctx.now(), done: false })
+      t.hopes.push({ id: ctx.newId(), kind: i.shot ? 'shot' : url ? 'link' : 'hint', text: i.text, url, shot: i.shot, level: i.level, by: ctx.actor.name, at: ctx.now(), done: false, ...(i.from ? { from: i.from } : {}), ...(i.quote ? { quote: noCodes(i.quote) } : {}), ...(i.type ? { type: i.type } : {}), ...(i.sim ? { sim: i.sim } : {}) })
       if (i.level === 'must') touch(t, 'daily')
       return `${LEVEL_NAME[i.level]}：${hopeTitle(t.hopes.at(-1)!)}`
     },
@@ -243,7 +250,7 @@ export const ACTIONS: Record<string, Action> = {
       const h = find(t.hopes, id, '願望')
       if (i.text === '' && !h.shot) throw new ActionError('invalid', '內容不能空白')
       Object.assign(h, i)
-      if (i.text !== undefined) { h.url = urlIn(i.text); if (!h.shot) h.kind = h.url ? 'link' : 'hint' }
+      if (i.text !== undefined) { delete h.sorted; h.url = urlIn(i.text); if (!h.shot) h.kind = h.url ? 'link' : 'hint' }
       if (h.level === 'must' && hopeState(t, h) !== 'placed') touch(t, 'daily')
       return `${LEVEL_NAME[h.level]}：${hopeTitle(h)}${h.done ? '（已滿足）' : ''}`
     },
@@ -260,7 +267,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'hope.remove': def({
     title: '拿掉願望', level: 'write', roles: PC, input: z.object({ id: z.string() }),
-    run(t, i) { const h = find(t.hopes, i.id, '願望'); t.hopes = t.hopes.filter((x) => x !== h); return `拿掉：${hopeTitle(h)}` },
+    run(t, i) { const h = find(t.hopes, i.id, '願望'); t.hopes = t.hopes.filter((x) => x !== h); t.drafts = t.drafts.filter((d) => d.field !== sortField(h.id)); return `拿掉：${hopeTitle(h)}` },
   }),
 
   // ── 挑國家 ──
@@ -744,7 +751,7 @@ export const ACTIONS: Record<string, Action> = {
     input: z.object({
       drafts: z.array(z.object({
         field: z.string().max(60), title: name, why: text(300).default(''),
-        options: z.array(z.object({ label: name, note: text(200).default(''), calls: z.array(callIn).min(1).max(5), sources: z.array(source).max(5).default([]) })).max(12),
+        options: z.array(z.object({ label: name, note: text(200).default(''), calls: z.array(callIn).min(1).max(5), sources: z.array(source).max(5).default([]) })).max(30),
       })).min(1).max(20),
     }),
     run(t, i, ctx) {
@@ -753,6 +760,8 @@ export const ACTIONS: Record<string, Action> = {
         const f = fields.find((x) => x.id === d.field), bad = (m: string) => { throw new ActionError('invalid', `「${d.title}」：${m}`) }
         if (!f) return bad(`沒有「${d.field}」這一格`)
         for (const o of d.options) {
+          // 畫面一列只看得到一個，不能夾帶
+          if (isSortField(f.id) && o.calls.length > 1) bad('一個選項只放一個願望')
           if (f.source && ctx.via === 'ai' && !o.sources.length) bad(`${o.label}沒有附來源`)
           if (o.sources.some((s) => s.checkedAt > ctx.now().slice(0, 10))) bad('查詢日期在未來')
           for (const c of o.calls) if (!f.actions.includes(c.name) || (f.fits && !f.fits(c as Call))) bad(`這一格不能用 ${c.name} 這樣填`)
@@ -769,7 +778,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'draft.accept': def({
     title: '採用 AI 填的', level: 'human', roles: PC,
-    input: z.object({ picks: z.array(z.object({ id: z.string(), options: z.array(z.number().int().min(0).max(11)).min(1).max(12) })).min(1).max(20), /** 後來有人改過同一處，看過了還是要用 */ sure: z.boolean().default(false) }),
+    input: z.object({ picks: z.array(z.object({ id: z.string(), options: z.array(z.number().int().min(0).max(29)).min(1).max(30), /** 人改過的重要程度：第幾個 → 哪一種 */ levels: z.record(z.string().regex(/^\d{1,2}$/), level).optional() })).min(1).max(20), /** 後來有人改過同一處，看過了還是要用 */ sure: z.boolean().default(false) }),
     run(t, i, ctx) {
       if (t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
       const fields = fieldsOf(t), order = (id: string) => fields.findIndex((f) => f.id === find(t.drafts, id, '草稿').field)
@@ -783,12 +792,13 @@ export const ACTIONS: Record<string, Action> = {
         // 交通住宿沒選的也留著比，之後想換不用重查
         const keep = d.field.startsWith('offer:') ? d.options.filter((o) => !picked.includes(o)) : []
         for (const o of [...keep, ...picked]) for (const call of o.calls) {
-          const c = d.field.startsWith('offer:') ? { ...call, input: { ...(call.input as object), pick: picked.includes(o), url: (call.input as { url?: string }).url || (o.sources[0]?.url ?? ''), ...(d.sim ? { sim: true } : {}) } } : call
+          const c = d.field.startsWith('offer:') ? { ...call, input: { ...(call.input as object), pick: picked.includes(o), url: (call.input as { url?: string }).url || (o.sources[0]?.url ?? ''), ...(d.sim ? { sim: true } : {}) } } : leveled(call, p.levels?.[d.options.indexOf(o)])
           const { a, input } = resolve(c, { ...ctx, via: 'ai' })
           if (!f.actions.includes(c.name) || a.level !== 'write') throw new ActionError('invalid', '這一格不能這樣填')
           a.run(t, input, ctx)
           if (c.name === 'fact.set' && o.sources[0]) { const x = input as { place: string; key: string }; t.facts[x.place]![x.key]!.src = o.sources[0] }
         }
+        sortedOff(t, d.field)
         const src = picked.flatMap((o) => o.sources)
         if (src.length) { t.sources[d.field] = [...(f.pick === 'many' ? t.sources[d.field] ?? [] : []), ...src].slice(-30); if (d.field.startsWith('entry:')) { const e = t.entry[d.field.slice(6)]; if (e) e.checkedAt = src.map((s) => s.checkedAt).sort()[0]! } }
         // 有得選的，把選了什麼、沒選什麼記下來
@@ -803,7 +813,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'draft.drop': def({
     title: '不用 AI 填的', level: 'human', roles: PC, input: z.object({ id: z.string() }),
-    run(t, i) { const d = find(t.drafts, i.id, '草稿'); t.drafts = t.drafts.filter((x) => x !== d); return `不用：${d.title}` },
+    run(t, i) { const d = find(t.drafts, i.id, '草稿'); t.drafts = t.drafts.filter((x) => x !== d); sortedOff(t, d.field); return `不用：${d.title}` },
   }),
   'trip.rename': def({ title: '改名稱', level: 'write', roles: PC, input: z.object({ name }), run(t, i) { t.name = i.name; return `改名：${i.name}` } }),
   'trip.settle': def({
@@ -885,6 +895,10 @@ export const ACTIONS: Record<string, Action> = {
   'share.preview': def({ title: '做出分享版', level: 'human', roles: P, input: z.object({ cost: z.boolean().default(true) }), run: (t, i) => shareOf(t, i.cost) }),
   'trip.export': def({ title: '匯出整趟行程', level: 'human', roles: P, input: none, run: (t) => structuredClone(t) }),
 }
+/** 重要程度由人決定：人改過就用人的。 */
+const leveled = (c: Call, lv?: 'must' | 'want' | 'ref'): Call => (lv && c.name === 'hope.add' ? { ...c, input: { ...(c.input as object), level: lv } } : c)
+/** 看過草稿，這個來源就算整理過，不再催。 */
+function sortedOff(t: Trip, field: string) { const h = t.hopes.find((x) => field === sortField(x.id)); if (h) h.sorted = true }
 /** 試算用的編號，不會存下來。 */
 const trial = () => { let n = 0; return () => `try-${n++}` }
 /** 草稿填好之後，有人改過它要寫的地方。 */
