@@ -63,6 +63,20 @@ export interface Offer {
 export type SavingWay = 'date' | 'stay' | 'pass' | 'meal' | 'ticket'
 /** 採用過的省錢建議。ref 是它改到的東西，那個不在了就不算；start 是採用當時的出發日。 */
 export interface Saved { way: SavingWay; name: string; save: Range | null; ref: string; start: string; at: string; by: string; /** 示範價格 */ sim?: true }
+/** 一餐的一個選項。空字串和 null 都是沒查到；過敏只寫查到的，不猜。評論文字和星等不存。 */
+export interface Eat {
+  id: string; /** 哪一餐，行程裡那件事的 id */ item: string; state: 'idea' | 'picked'; title: string; kind: 'sit' | 'snack' | 'store' | 'hotel'
+  /** 全部人的台幣總額 */
+  price: Range | null; /** 從前一站走幾分鐘 */ walk: number | null
+  hours: [string, string][] | null; closed: number[] | null; reserve: 'need' | 'no' | ''
+  veg: 'yes' | 'no' | ''; kid: 'yes' | 'no' | ''; elder: 'yes' | 'no' | ''
+  /** 不能吃的東西，這家避不避得開 */
+  avoid: Record<string, 'yes' | 'no'>
+  at?: [number, number]; note: string; url: string; checkedAt: string; by: string
+  /** 示範資料，不算查到 */ sim?: true
+  /** 選的時候改了行程哪裡，換掉時照這個收回 */
+  did?: { title: string; base: string; /** 選好店就不用做的準備 */ cut: string[]; prep: string[]; onDay: string[]; backup: string; paid?: number; had?: number | null }
+}
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
 /** 一則討論：可以針對某一天、某件事或某個景點，大家投票、接著說。 */
 export interface Proposal {
@@ -133,6 +147,8 @@ export interface Trip {
   deadlines: Deadline[]
   /** 交通和住宿的選項 */
   offers: Offer[]
+  /** 每一餐的選項 */
+  eats: Eat[]
   /** 全部看過後推薦的那一個：題目 → 推薦和其他選項 */
   best: Record<string, Best>
   /** 採用過的省錢建議 */
