@@ -22,6 +22,7 @@ import { chosenOf, noCodes, OFFER_BASIS, offerCost, openSlots, slotsOf, suggeste
 import { COST_NAME, WISH_WORD } from './words'
 import { MAX_DRAFTS } from './ids'
 import { shareOf } from './share'
+import { isLogi, isMeal, isVague } from './pace'
 import { asideOf, isSortField, sortField } from './sort'
 import { boardError, pickOf } from './best'
 import { kindOf, topicAt } from './topics'
@@ -711,7 +712,7 @@ export const ACTIONS: Record<string, Action> = {
     run(t, i) {
       const { day, item } = itemAt(t, i.id), to = dayAt(t, i.day)
       if (to.items.length >= 40) throw new ActionError('invalid', '一天最多 40 件事')
-      day.items = day.items.filter((x) => x !== item); to.items.push(item); to.items.sort(byTime); touch(t, 'daily')
+      day.items = day.items.filter((x) => x !== item); to.items.push(item); to.items.sort(byTime); if (day !== to) { untitle(day, item.title); if (/還沒有景點$|^(?:附近走走|休息半天|自由活動)$/.test(to.title) && !isVague(item.title) && !isMeal(item.title) && !isLogi(item.title)) to.title = item.title } touch(t, 'daily')
       return `${item.title}搬到第 ${t.plan.indexOf(to) + 1} 天`
     },
   }),
@@ -766,7 +767,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'item.remove': def({
     title: '拿掉一件事', level: 'write', roles: PC, input: z.object({ id: z.string() }),
-    run(t, i) { const { day, item } = itemAt(t, i.id); clearItemChecks(t, item.id); day.items = day.items.filter((x) => x !== item); touch(t, 'daily'); return `拿掉：${item.title}` },
+    run(t, i) { const { day, item } = itemAt(t, i.id); clearItemChecks(t, item.id); day.items = day.items.filter((x) => x !== item); untitle(day, item.title); touch(t, 'daily'); return `拿掉：${item.title}` },
   }),
 
   // ── 確認、決定、提案 ──
@@ -1078,6 +1079,8 @@ function resolve(call: Call, ctx: Ctx) {
   if (!parsed.success) throw new ActionError('invalid', `「${a.title}」的內容不對：${parsed.error.issues.map((i) => i.path.join('.') || i.code).join('、')}`)
   return { a, input: parsed.data }
 }
+/** 這天的主題是用景點名字排出來的，搬走或拿掉就跟著拿掉，不然分享版還會寫。 */
+function untitle(d: Trip['plan'][number], name: string) { const all = d.title.split('、'), rest = all.filter((x) => x !== name); if (rest.length < all.length) d.title = rest.join('、') || '自由活動' }
 const NEW_NAME = '新旅行'
 const autoName = (t: Trip) => (t.stops.length ? `${t.stops.slice(0, 2).map((s) => s.name).join('、')}${t.stops.length > 2 ? `等 ${t.stops.length} 站` : ''} ${t.days} 天`.slice(0, 60) : NEW_NAME)
 function apply(trip: Trip, call: Call, ctx: Ctx): { trip: Trip; result: unknown } {

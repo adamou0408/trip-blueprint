@@ -42,6 +42,10 @@ describe('沒有資料照實說', () => {
     expect(JSON.stringify(t.plan)).not.toMatch(/重點/); expect(t.plan.some((d) => d.title === '羅馬還沒有景點')).toBe(true); expect(bareStops(t)).toEqual([0]); expect(review(t).some((f) => f.kind === 'none' && f.text.includes('羅馬'))).toBe(true)
     expect(bareStops(run(t, 'spot.add', { name: '羅馬競技場', kind: 'must', near: '羅馬' }))).toEqual([])
   })
+  it('分享版不露出還沒填的；換城市那天不編到了以後的時間', () => {
+    expect(JSON.stringify(shareOf(t, true))).not.toContain('還沒有景點'); expect(shareOf(t, true).plan.some((d) => d.title === '自由活動')).toBe(true)
+    const two = run(trip({ adult: 2 }, [['italy', '威尼斯', 2], ['dolomites', '多洛米蒂', 2]]), 'plan.scaffold'), day = two.plan.find((d) => d.title.startsWith('到多洛米蒂'))!; expect(day.items.some((i) => i.time > '10:00' && i.time < '20:00')).toBe(false); expect(day.note).toContain('還沒查')
+  })
   it('旅途中下雨，沒決定去哪裡就不說「不去了」', () => {
     const plans = plansFor(t, '2027-07-02T08:00:00', 'rain'); expect(plans.length).toBeGreaterThan(0); expect(JSON.stringify(plans)).not.toContain('不去了')
     for (const p of plans) expect(strip(run(run(t, 'day.adapt', p.input), 'trip.undo'))).toEqual(strip(t))
@@ -53,11 +57,22 @@ describe('沒有資料照實說', () => {
 })
 describe('長輩小孩', () => {
   const fam = trip({ adult: 2, elder: 2, kid: 2 }, [['japan', '沖繩', 4]])
-  it('每天排滿會先提醒，照著改就不再是很滿；不拿掉景點', () => {
-    let t = fam; for (const name of ['水族館', '燈塔', '手作課']) t = run(t, 'spot.add', { name, kind: 'must', near: '沖繩' })
-    t = run(t, 'plan.scaffold'); const f = review(t).find((x) => x.kind === 'full')!
-    expect(glance(shareOf(t, true)).pace).toBe(3); expect(f.fix?.calls.length).toBeGreaterThan(0)
-    const x = run(t, 'plan.fix', { ids: ['full'] }); expect(glance(shareOf(x, true)).pace).toBeLessThan(3); expect(review(x).some((y) => y.kind === 'full')).toBe(false); for (const name of ['水族館', '燈塔', '手作課']) expect(JSON.stringify(x.plan)).toContain(name)
+  const add = (t: Trip, names: string[]) => names.reduce((x, name) => run(x, 'spot.add', { name, kind: 'must', near: '沖繩' }), t)
+  const pace = (t: Trip) => glance(shareOf(t, true)).pace, count = (t: Trip) => t.plan.flatMap((d) => d.items).length
+  it('每天都兩個地方才算很滿；改法真的讓那天變少，景點還在清單', () => {
+    const t = run(add(fam, ['甲館', '乙館', '丙館', '丁館', '戊館', '己館']), 'plan.scaffold'), f = review(t).find((x) => x.kind === 'full')!
+    expect(pace(t)).toBe(3); expect(review(t)[0]!.kind).toBe('full'); expect(f.fix!.label).toContain('少去')
+    const x = run(t, 'plan.fix', { ids: ['full'] }); expect(count(x)).toBeLessThan(count(t)); for (const d of x.plan) for (const s of x.spots) if (d.title.includes(s.name)) expect(d.items.some((i) => i.title === s.name)).toBe(true); expect(x.spots).toEqual(t.spots); expect(pace(x)).toBeLessThan(3); expect(review(x).some((y) => y.kind === 'full')).toBe(false)
+    expect(strip(run(x, 'trip.undo'))).toEqual(strip(t))
+  })
+  it('只改標籤不算變輕鬆；一天一個地方本來就不算滿', () => {
+    const t = run(add(fam, ['甲館', '乙館', '丙館', '丁館', '戊館', '己館']), 'plan.scaffold'), easy = t.plan.reduce((x, d) => (d.kind === 'main' ? run(x, 'day.update', { id: d.id, kind: 'easy' }) : x), t)
+    expect(pace(easy)).toBe(3); expect(review(easy).some((f) => f.kind === 'full')).toBe(true)
+    const one = run(add(fam, ['甲館', '乙館', '丙館']), 'plan.scaffold'); expect(pace(one)).toBe(2); expect(review(one).some((f) => f.kind === 'full')).toBe(false)
+  })
+  it('一定要的不會被建議拿掉', () => {
+    let t = fam; for (const name of ['甲館', '乙館', '丙館', '丁館', '戊館', '己館']) t = run(run(t, 'hope.add', { text: name, level: 'must' }), 'spot.add', { name, kind: 'must', near: '沖繩' })
+    expect(review(run(t, 'plan.scaffold')).find((x) => x.kind === 'full')).toMatchObject({ text: expect.stringContaining('長輩小孩') }); expect(review(run(t, 'plan.scaffold')).find((x) => x.kind === 'full')!.fix).toBeUndefined()
   })
   it('示範的價格不寫省多少；走不久的人不推薦住遠', () => {
     const at = (t: Trip) => savings(run(filled(t), 'offer.takeAll'), '2027-01-01').find((s) => s.way === 'stay')!

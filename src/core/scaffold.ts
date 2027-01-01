@@ -36,10 +36,10 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
   const change = (a: Stop, b: Stop, s?: Spot) => {
     const to = b.name, km = Math.round(kmApart(whereIs(a), whereIs(b)) / 10) * 10
     // 遠的不猜要坐多久，也不排別的事
-    if (km > 150) return { ...day('move', `到${to}`, [
+    if (km > 150 || !s) return { ...day('move', `到${to}`, [
       item(newId(), '09:00', '早餐、退房', { onDay: ['檢查插座和浴室', '數行李'] }),
       item(newId(), '10:00', `前往${to}`, { prep: ['查好怎麼去、要多久，再改這天的時間', '先訂票'], onDay: ['提早到車站或機場'], backup: '查好下一班' }), tonight(),
-    ]), note: `直線就有 ${km.toLocaleString('en-US')} 公里，要多久還沒查，先留一整天` }
+    ]), note: `${km > 150 ? `直線就有 ${km.toLocaleString('en-US')} 公里，` : ''}要多久還沒查，先不排到了以後的事` }
     return { ...day('move', `到${to}`, [
     item(newId(), '09:00', '早餐、退房', { onDay: ['檢查插座和浴室', '數行李'] }),
     item(newId(), '10:00', `搭車到${to}`, { prep: ['查好班次和要多久', '需要的話先訂票'], onDay: ['提早到車站', '行李放好再坐下'], backup: '查好下一班' }),

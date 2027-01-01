@@ -1,5 +1,5 @@
 import { guess } from './kind'
-import { isVague } from './review'
+import { isVague } from './pace'
 import { spotStop, stopOn } from './legs'
 import { nowOf } from './road'
 import type { Day, Item, Spot, Trip } from './types'
