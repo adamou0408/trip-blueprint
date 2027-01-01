@@ -21,6 +21,7 @@ const fail = (m) => { throw new Error(m) }
 const row = async () => { const [r] = await m.sql('SELECT data, version FROM trips'); return r && { ...JSON.parse(r.data), version: r.version } }
 const until = async (f, m) => { for (let i = 0; i < 80; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 50)) } fail(m) }
 let bad = 0
+const { SHOTS } = process.env
 try {
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' })
   const page = await c.newPage(); page.setDefaultTimeout(5000)
@@ -43,10 +44,34 @@ try {
   await c.setOffline(true); await wish('看雪'); await page.getByText('個修改還沒傳上去').waitFor()
   await c.setOffline(false); await until(async () => (await row()).hopes.length === 4, '連上後沒有補送')
   await page.getByText('個修改還沒傳上去').waitFor({ state: 'detached' })
+  // 家人用自己的手機打開連結、回覆，規劃者看得到；收回就打不開
+  const tab = (t) => page.locator('.tabs button', { hasText: t }).click()
+  const phone = async (url) => { const k = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' }), p = await k.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', (e) => { console.error(e.message); bad = 1 }); await p.goto(url); return p }
+  const link = async () => { const u = await page.getByLabel('連結', { exact: true }).inputValue(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/連結.png` }); await btn('關閉').click(); return u }
+  await tab('家人'); await btn('邀請').first().click(); const mine = await link()
+  const fam = await phone(mine); await fam.getByText('想做什麼？').waitFor()
+  if (fam.url().includes('#')) fail('連結裡的鑰匙留在網址列'); if (await fam.getByText('模擬），關掉').count() || await fam.locator('.tabs').count()) fail('家人看到規劃者的畫面')
+  await fam.getByRole('textbox', { name: '許願' }).fill('想騎馬'); await fam.getByRole('button', { name: '許願', exact: true }).click()
+  await until(async () => (await row()).hopes.some((h) => h.text === '想騎馬' && h.by === '大人 2'), '家人的願望沒有存到')
+  await page.reload(); await tab('家人'); if (SHOTS) { await fam.screenshot({ path: `${SHOTS}/家人真連結.png` }); await page.screenshot({ path: `${SHOTS}/家人頁.png` }) }
+  await btn('收回').click(); await until(async () => !Object.keys((await row()).invited).length, '沒有收回')
+  const late = await phone(mine); await late.getByText('找不到這趟旅行').waitFor()
+  // 分享：別人打開、複製成自己的；分享的人看得到次數
+  await page.evaluate(() => 0); await tab('規劃')
+  const base = await row(); const plan = [{ id: 'd1', kind: 'main', title: '看海', note: '', cost: {}, items: [] }]
+  await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...base, version: undefined, plan, stops: [{ id: 's', place: 'taiwan', name: '花蓮', nights: 6 }] })])
+  await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
+  await page.reload(); await tab('分享'); await btn('傳連結給別人').click(); const pub = await link()
+  const other = await phone(pub); await other.getByText('花蓮，1 天').waitFor(); await other.getByRole('button', { name: '複製成我的行程' }).click(); await other.getByText('參考「').waitFor()
+  await page.reload(); await tab('分享'); await page.getByText('個人拿去用了').waitFor(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/分享頁真.png` })
+  await btn('全部收回').click(); await page.getByText('都打不開了').waitFor()
+  const gone = await phone(pub); await gone.getByText('這個分享已經收回').waitFor()
+  await tab('規劃')
   // 別處改過，重新打開會更新
   const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
+  await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
   await page.reload(); await page.waitForFunction(() => document.querySelector('.title')?.value === '別處改的名字')
   await page.locator('.fold > summary', { hasText: '更多' }).click(); await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
-  console.log('伺服器版：存檔、斷網補送、更新、刪除都通過')
+  console.log('伺服器版：存檔、斷網補送、家人連結、分享連結、更新、刪除都通過')
 } catch (e) { console.error(String(e).slice(0, 900)); bad = 1 } finally { await browser.close(); web.close(); await v.close() }
 process.exit(bad)

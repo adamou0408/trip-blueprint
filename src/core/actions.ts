@@ -457,7 +457,12 @@ export const ACTIONS: Record<string, Action> = {
   // ── 只能由人操作 ──
   'member.invite': def({
     title: '邀請旅伴', level: 'human', roles: P, input: z.object({ member: z.string() }),
-    run(t, i, ctx) { const m = find(t.members, i.member, '旅伴'); t.invited[m.id] = ctx.now(); return `邀請${m.name}` },
+    run(t, i, ctx) { const m = find(t.members, i.member, '旅伴'); t.invited[m.id] ??= ctx.now(); return `邀請${m.name}` },
+  }),
+  // 伺服器只認邀請之後發出的連結，所以收回後舊連結全部失效；復原就恢復
+  'member.uninvite': def({
+    title: '收回邀請', level: 'human', roles: P, input: z.object({ member: z.string() }),
+    run(t, i) { const m = find(t.members, i.member, '旅伴'); delete t.invited[m.id]; return `收回${m.name}的連結` },
   }),
   'share.preview': def({ title: '做出分享版', level: 'human', roles: P, input: z.object({ cost: z.boolean().default(true) }), run: (t, i) => shareOf(t, i.cost) }),
   'trip.export': def({ title: '匯出整趟行程', level: 'human', roles: P, input: none, run: (t) => structuredClone(t) }),

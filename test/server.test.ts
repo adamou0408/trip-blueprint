@@ -34,12 +34,37 @@ describe('伺服器', () => {
     const a = await call('GET', `/api/trips/${id}`, undefined, auth('x'.repeat(40))), b = await call('GET', '/api/trips/nope', undefined, auth()), c = await call('GET', `/api/trips/${id}`)
     expect(a).toEqual(b); expect(b).toEqual(c); expect(a.status).toBe(404)
   })
-  it('家人的鑰匙做不到規劃者的事', async () => {
-    const t = crypto.randomUUID(), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
-    await m.sql('INSERT INTO access VALUES ($1, $2, $3, $4, $5, $6)', [h, id, 'm2', '家人', 'companion', ''])
+  const guest = async () => { const member = (await trip()).members[1].id; const r = await call('POST', `/api/trips/${id}/invites`, { member }, auth()); expect(r.status).toBe(201); return { member, t: r.data.token as string } }
+  it('家人的連結：看得到、能回覆，做不到規劃者的事', async () => {
+    const { member, t } = await guest()
+    expect((await call('GET', `/api/trips/${id}`, undefined, auth(t))).data.me).toEqual({ id: member, role: 'companion' })
+    expect((await act('trip.reply', { ok: true }, t)).data.trip.replies[member].ok).toBe(true)
     expect((await act('trip.setBasics', { days: 2 }, t)).status).toBe(403)
     expect((await act('hope.add', { text: '看海' }, t)).status).toBe(200)
-    expect((await trip()).log.at(-1)).toMatchObject({ by: '家人', role: 'companion', via: 'screen' })
+    expect((await trip()).log.at(-1)).toMatchObject({ by: '大人 2', role: 'companion', via: 'screen' })
+    expect((await call('POST', `/api/trips/${id}/invites`, { member }, auth(t))).status).toBe(403)
+    for (const k of ['GET', 'POST', 'DELETE']) expect((await call(k, `/api/trips/${id}/shares`, k === 'POST' ? {} : undefined, auth(t))).status).toBe(403)
+  })
+  it('收回後舊連結打不開，再邀請也不會復活；拿掉這個人也一樣', async () => {
+    const { member, t } = await guest(), open = async (k: string) => (await call('GET', `/api/trips/${id}`, undefined, auth(k))).status
+    const again = (await guest()).t
+    expect([await open(t), await open(again)]).toEqual([200, 200])
+    await act('member.uninvite', { member }); expect([await open(t), await open(again)]).toEqual([404, 404])
+    await new Promise((r) => setTimeout(r, 5))
+    const fresh = (await guest()).t; expect([await open(t), await open(fresh)]).toEqual([404, 200])
+    await act('trip.setBasics', { adult: 1 }); expect(await open(fresh)).toBe(404)
+  })
+  it('分享連結：只有去掉個資的那一份，之後的修改不會公開，可以收回', async () => {
+    const me = (await trip()).members[0].id
+    await act('member.update', { member: me, name: '王小明', needs: ['會過敏'] }); await act('trip.rename', { name: '王小明的旅行' })
+    const s = (await call('POST', `/api/trips/${id}/shares`, {}, auth())).data.token
+    await act('trip.rename', { name: '後來改的' })
+    const see = (k = 'GET') => call(k, '/api/shared', undefined, auth(s)), r = await see()
+    expect(r.data.shared.name).toBe('大人的旅行'); expect(JSON.stringify(r.data)).not.toMatch(/王小明|會過敏|"log"|"members"/)
+    expect((await call('GET', `/api/trips/${id}`, undefined, auth(s))).status).toBe(404)
+    await see('POST'); expect((await call('GET', `/api/trips/${id}/shares`, undefined, auth())).data).toEqual({ links: 1, copies: 1 })
+    expect((await call('DELETE', `/api/trips/${id}/shares`, undefined, auth())).data.links).toBe(0); expect((await see()).status).toBe(404)
+    expect(JSON.stringify(await m.sql('SELECT * FROM shares'))).not.toContain(s)
   })
   it('同時改不會蓋掉別人', async () => {
     const r = await Promise.all(['甲', '乙', '丙'].map((text) => act('hope.add', { text })))
@@ -71,12 +96,11 @@ describe('伺服器', () => {
     expect((await send([{ name: 'trip.export', input: {} }], 3)).status).toBe(404)
     expect((await trip()).version).toBe(3)
   })
-  it('刪除整趟，紀錄和鑰匙一起刪，家人不能刪', async () => {
-    const t = crypto.randomUUID(), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
-    await m.sql('INSERT INTO access VALUES ($1, $2, $3, $4, $5, $6)', [h, id, 'm2', '家人', 'companion', ''])
+  it('刪除整趟，紀錄、鑰匙和分享一起刪，家人不能刪', async () => {
+    const { t } = await guest(); await call('POST', `/api/trips/${id}/shares`, {}, auth())
     expect((await call('DELETE', `/api/trips/${id}`, undefined, auth(t))).status).toBe(403)
     expect((await call('DELETE', `/api/trips/${id}`, undefined, auth())).status).toBe(200)
-    for (const x of ['trips', 'trip_log', 'access']) expect(await m.sql(`SELECT 1 FROM ${x} WHERE ${x === 'trips' ? 'id' : 'trip_id'} = $1`, [id])).toEqual([])
+    for (const x of ['trips', 'trip_log', 'access', 'shares']) expect(await m.sql(`SELECT 1 FROM ${x} WHERE ${x === 'trips' ? 'id' : 'trip_id'} = $1`, [id])).toEqual([])
   })
   it('資料庫不存鑰匙原文，紀錄不能改', async () => {
     expect(JSON.stringify(await m.sql('SELECT * FROM access'))).not.toContain(token)

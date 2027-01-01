@@ -1,10 +1,10 @@
 export const AGE_WORD = { adult: '大人', elder: '長輩', kid: '小孩' } as const
 /** 還沒接上真的東西的地方。換成真的就從這裡拿掉。 */
-export const SIMULATED: { what: string; now: string; real: string }[] = [
+export const SIMULATED: { what: string; now: string; real: string; /** 存到伺服器的旅行已經是真的 */ local?: true }[] = [
   { what: 'AI 對話', now: '只認得幾種說法', real: 'Claude' },
   { what: '天氣', now: '編出來的', real: '氣象資料' },
-  { what: '邀請家人', now: '在這支手機上切換身分', real: '傳連結，各用自己的手機' },
-  { what: '分享連結', now: '只能在這裡預覽', real: '別人打開連結就能看' },
+  { what: '邀請家人', now: '在這支手機上切換身分', real: '存到雲端就能傳連結', local: true },
+  { what: '分享連結', now: '只能在這裡預覽', real: '存到雲端就能傳連結', local: true },
   { what: '手機提醒', now: '只畫出樣子', real: '真的通知' },
   { what: '登入、換手機', now: '只存在這支手機', real: '登入後到處都能開' },
   { what: '各國資料、節慶日期', now: '2027-01-01 的草稿', real: '定期重查' },

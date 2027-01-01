@@ -3,7 +3,8 @@ import type { Trip } from '../core/types'
 
 /** 先改畫面，再依序送到伺服器；沒網路時排隊，連上後補送。 */
 export type Pending = { name: string; input: unknown; seed: string } | { calls: Call[]; version: number; seed: string }
-interface Link { token: string; pending: Pending[] }
+/** as：用家人的連結打開時，是哪一位 */
+interface Link { token: string; pending: Pending[]; as?: string }
 interface Hooks { ready(open: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void }
 export class Refused extends Error { constructor(public status: number, message: string) { super(message) } }
 
@@ -32,6 +33,36 @@ export async function create(): Promise<Trip> {
   box.links[d.trip.id] = { token: d.token, pending: [] }; keep()
   return d.trip
 }
+export const linked = (id: string) => !!box.links[id]
+export const who = (id: string) => box.links[id]?.as
+/** 打開家人的連結。自己的行程不會被換成家人的身分。 */
+export async function join(id: string, token: string): Promise<Trip | null> {
+  const have = box.links[id]
+  if (have && !have.as) return null
+  const d = await api('GET', `/trips/${id}`, { headers: { authorization: `Bearer ${token}` } })
+  box.links[id] = { token, pending: have?.pending ?? [], ...(d.me.role === 'planner' ? {} : { as: d.me.id }) }; keep()
+  return d.trip
+}
+async function own(id: string): Promise<Link> {
+  await flush(id)
+  const l = box.links[id]
+  if (!l || l.pending.length) throw new Error('offline')
+  return l
+}
+const site = () => `${location.origin}${location.pathname}`
+/** 鑰匙放在 # 後面，不會送到伺服器的瀏覽紀錄。 */
+export async function invite(id: string, member: string): Promise<string> {
+  const l = await own(id), d = await api('POST', `/trips/${id}/invites`, { body: { member }, headers: auth(l) })
+  hooks?.merge(d.trip, l.pending)
+  return `${site()}#join=${id}.${d.token}`
+}
+export async function share(id: string, cost: boolean): Promise<string> {
+  const l = await own(id)
+  return `${site()}#trip=${(await api('POST', `/trips/${id}/shares`, { body: { cost }, headers: auth(l) })).token}`
+}
+export interface Shares { links: number; copies: number }
+export const shares = async (id: string, drop = false): Promise<Shares> => api(drop ? 'DELETE' : 'GET', `/trips/${id}/shares`, { headers: auth(box.links[id]!) })
+export const shared = async (token: string, copied = false) => (await api(copied ? 'POST' : 'GET', '/shared', { headers: { authorization: `Bearer ${token}` } })).shared
 export function push(id: string, p: Pending) { const l = box.links[id]; if (!l) return; l.pending.push(p); keep(); void flush(id) }
 /** 打開時拿最新的；還有沒送出的就先送。 */
 export function pull(id: string) { if (up && box.links[id]) void flush(id, true) }
