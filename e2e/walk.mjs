@@ -60,7 +60,7 @@ try {
       if (!(await page.locator('.cares', { hasText: '這次不適合' }).locator('[aria-label=看泰國]').count())) errors.push('選滑雪，泰國還在')
       await tap(btn('7 月')); await shot('1篩選'); await tap(btn('7 月')); await tap(btn('看雪滑雪')); await tap(btn('美食小吃')); await tap(btn('溫泉放鬆'))
       await btn('點地圖選一個地方').waitFor(); await see(place); await keep(place); await see('韓國'); await keep('韓國'); await noOverflow('挑國家'); await shot('1挑國家')
-      await tap(btn('比一比（2 個）')); await tap(btn('問問家人')); await tap(page.locator('.ask .people button').first()); await tap(btn(`投${place}`)); await page.screenshot({ path: `${shots || '/tmp'}/${place}-1比一比.png` })
+      await tap(btn('比一比（2 個）')); await page.locator('.when button').nth(1).click(); await page.locator('.versus td button', { hasText: '度' }).first().click(); await page.locator('.why a').waitFor(); if (await page.locator('.versus').evaluate((e) => e.scrollWidth > e.clientWidth)) errors.push('比一比太寬'); await page.locator('.when button').nth(1).click(); await tap(btn('問問家人')); await tap(page.locator('.ask .people button').first()); await tap(btn(`投${place}`)); await page.screenshot({ path: `${shots || '/tmp'}/${place}-1比一比.png` })
       await tap(page.locator('.compare').getByRole('button', { name: `就去${place}` }))
     }
     await page.getByText('每個人需要什麼').waitFor()

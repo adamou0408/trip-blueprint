@@ -1,6 +1,8 @@
+import { CARE, CARES, unknownOf } from './cares'
 import { entryPlaces } from './entry'
 import { placeOf } from './places'
-import type { Call, StationId, Trip } from './types'
+import { monthOf } from './wishes'
+import type { Call, Care, StationId, Trip } from './types'
 
 /** 每一格要填什麼。給人看的畫面和給 AI 看的規格是同一份。 */
 export interface Field {
@@ -39,12 +41,21 @@ export function fieldsOf(t: Trip): Field[] {
       id: `entry:${p}`, station: 'needs', name: `${placeOf(p).name}入境規定`, purpose: '漏了就進不去', format: '簽證、可停留多久、護照要剩多久效期、出發前要辦的事。只用官方網站，查不到的那一項留空白', source: true, who: 'look', actions: ['entry.set'], pick: 'one',
       fits: (c) => input(c).place === p,
     })),
+    ...factPlaces(t).map((p): Field => { const todo = gaps(t, p), m = monthOf(t); return {
+      id: `facts:${p}`, station: 'pick', name: `${placeOf(p).name}要注意的事`, purpose: '亮黃燈和比一比用', source: true, who: 'look', actions: ['fact.set'], pick: 'many',
+      format: `一個選項一件事，key 用這些：${todo.map((k) => `${k}（${CARE[k].name}）`).join('、') || '都有了'}。tone 用 warn（要注意）或 good（查過沒事），text 30 個字內${m ? `，照 ${m} 月查` : ''}。查不到的不要交`,
+      fits: (c) => input(c).place === p && !!factName(String(input(c).key)),
+    } }),
     cost('move', '交通花費', `全部人來回和當地交通的總額（台幣，低到高），給兩三種走法比較`),
     cost('stay', '住宿花費', '全部晚數的總額（台幣，低到高），給兩三個地區或住宿比較，寫離車站多遠、適不適合小孩'),
     { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
   ]
 }
+/** 比較中和決定要去的地方，才需要細查。 */
+const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])]
+const gaps = (t: Trip, place: string) => unknownOf(placeOf(place), {}, { t, range: null, cheapest: 0 }).filter((k) => k !== 'budget')
+export const factName = (key: string): { name: string; monthly?: true } | null => (CARES.includes(key as Care) ? CARE[key as Care] : null)
 /** 大概要幾個景點才排得滿。 */
 export const spotGoal = (t: Trip) => Math.max(2, Math.ceil((t.days - 2) / 2) + 1)
 function filled(t: Trip, id: string): boolean | 'estimate' {
@@ -55,6 +66,7 @@ function filled(t: Trip, id: string): boolean | 'estimate' {
   if (id === 'move' || id === 'stay') { const s = t.costs[id]?.status; return s === 'estimate' ? 'estimate' : !!s }
   if (id === 'spots') return t.spots.length >= spotGoal(t)
   if (id === 'plan') return t.plan.length === t.days
+  if (id.startsWith('facts:')) return !gaps(t, id.slice(6)).length
   return !!t.entry[id.slice(6)]
 }
 export function stateOf(t: Trip, id: string): FieldState {

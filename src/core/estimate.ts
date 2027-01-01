@@ -1,7 +1,7 @@
-import { CARE_DEFAULT, flagsOf, type Flag } from './cares'
+import { flagsOf, type CareTrip, type Flag } from './cares'
 import { PLACES, placeOf, type Place } from './places'
 import { monthOf, wishFit, type WishFit } from './wishes'
-import type { Age, Care, CostKey, Member, Range, Trip } from './types'
+import type { Age, CareSet, CostKey, Member, Range, Trip } from './types'
 
 const FARE_SPREAD = 1.9
 const KID = 0.6
@@ -53,9 +53,11 @@ export type Parts = Partial<Record<CostKey, Range>>
 export interface Candidate {
   place: Place; range: Range | null; /** 食衣住行各多少 */ parts: Parts | null; score: number
   good: string[]; warn: string[]
-  /** 我在意的事，這裡有幾件要注意 */
+  /** 這趟在這裡要注意的事 */
   flags: Flag[]
-  /** ok 沒有在意的事；mid 有；bad 官方橙色警示，不管在不在意都要看到 */
+  /** 比較貴不貴用的：出國最省的那個要多少 */
+  cheapest: number
+  /** ok 沒有要特別注意的；mid 有；bad 官方橙色警示，不管怎麼設都要看到 */
   tone: 'ok' | 'mid' | 'bad'
   /** 每個最想要的，這裡有沒有 */
   fits: WishFit[]
@@ -64,19 +66,20 @@ export interface Candidate {
   /** 飛太久，超過這次的上限 */
   out: boolean
 }
-type Ask = Pick<Trip, 'members' | 'days' | 'wishes' | 'maxHours' | 'kidShare' | 'cap' | 'start' | 'month'>
+type Ask = Pick<Trip, 'maxHours' | 'kidShare'> & CareTrip
 
 /** 同一把尺比較所有地方。排序是建議，警示照在意的事亮。 */
-export function compare(t: Ask, cares: Care[] = CARE_DEFAULT): Candidate[] {
+export function compare(t: Ask, set: CareSet = {}): Candidate[] {
   const family = t.members.some((m) => m.age !== 'adult')
   const costs = PLACES.map((p) => { const e = estimate([{ place: p.id, days: t.days }], t.members, t.kidShare); return e && sum(Object.values(e)) })
   const cheapest = Math.min(...costs.flatMap((r, i) => (r && PLACES[i]!.id !== 'taiwan' ? [r[0]] : [])))
   return PLACES.map((place, i) => {
     const good: string[] = [], warn: string[] = []
     const parts = estimate([{ place: place.id, days: t.days }], t.members, t.kidShare), range = costs[i]!
-    const flags = flagsOf(place, cares, { days: t.days, family, cap: t.cap, range, cheapest })
+    const flags = flagsOf(place, set, { t, range, cheapest }), lit = flags.filter((f) => f.state !== 'soft').length
     const out = t.maxHours !== null && !!place.hours && place.hours[0] > t.maxHours
-    let score = -flags.length * 0.5
+    // 要注意的事只拿來微調，不會蓋過天數和預算
+    let score = -Math.min(3, lit) * 0.5
     if (t.days >= place.minDays) { score += 3; good.push('天數夠') }
     // 選越多，每一種的份量越小，不會因為選得多就蓋過天數和預算
     const fits = t.wishes.map((w) => wishFit(place, w, monthOf(t))), miss = fits.filter((f) => !f.ok)
@@ -88,12 +91,12 @@ export function compare(t: Ask, cares: Care[] = CARE_DEFAULT): Candidate[] {
     if (place.safety === 'orange') { score -= 9; warn.push('橙色警示') }
     if (out) { score -= 20; warn.push(`飛超過 ${t.maxHours} 小時`) }
     const match = out || (fits.length > 0 && miss.length === fits.length) ? 'none' as const : miss.length ? 'some' as const : 'all' as const
-    return { place, range, parts, score, good, warn, flags, out, fits, match, tone: place.safety === 'orange' ? 'bad' as const : flags.length ? 'mid' as const : 'ok' as const }
+    return { place, range, parts, cheapest, score, good, warn, flags, out, fits, match, tone: place.safety === 'orange' ? 'bad' as const : lit ? 'mid' as const : 'ok' as const }
   }).sort((a, b) => RANK[a.match] - RANK[b.match] || a.fits.filter((f) => !f.ok).length - b.fits.filter((f) => !f.ok).length || b.score - a.score || fit(a.place, t.days) - fit(b.place, t.days))
 }
 /** 全部都符合的有幾個；一個都沒有時，拿掉哪一樣就會有。 */
-export function relax(t: Ask, cares: Care[] = CARE_DEFAULT): { wish?: Ask['wishes'][number]; n: number }[] {
-  const all = (x: Ask) => compare(x, cares).filter((c) => c.match === 'all').length
+export function relax(t: Ask, set: CareSet = {}): { wish?: Ask['wishes'][number]; n: number }[] {
+  const all = (x: Ask) => compare(x, set).filter((c) => c.match === 'all').length
   if (all(t)) return []
   return [...t.wishes.map((w) => ({ wish: w, n: all({ ...t, wishes: t.wishes.filter((x) => x !== w) }) })), ...(t.maxHours !== null ? [{ n: all({ ...t, maxHours: null }) }] : [])].filter((x) => x.n).sort((a, b) => b.n - a.n)
 }
