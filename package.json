@@ -12,6 +12,7 @@
     "e2e": "node e2e/walk.mjs && node --no-warnings e2e/cloud.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.4",
     "@modelcontextprotocol/server": "^2.6.0",
     "pg": "^8.23.1",
