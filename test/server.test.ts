@@ -1,15 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { handle, type Db, type Env, type Stmt } from '../server/index'
+import { handle, type Env } from '../server/index'
+import { d1 } from './d1'
 
-type S = Stmt & { run(): void }
-function d1(db: DatabaseSync): Db {
-  const stmt = (sql: string, v: any[] = []): S => ({
-    bind: (...x) => stmt(sql, x), first: async () => (db.prepare(sql).get(...v) ?? null) as any, all: async () => ({ results: db.prepare(sql).all(...v) as any[] }), run: () => { db.prepare(sql).run(...v) },
-  })
-  return { prepare: (s) => stmt(s), batch: async (list) => { db.exec('BEGIN'); try { for (const s of list as S[]) s.run(); db.exec('COMMIT') } catch (e) { db.exec('ROLLBACK'); throw e } } }
-}
 let sql: DatabaseSync, env: Env, id: string, token: string
 const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
   const r = await handle(new Request(`https://x.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env)
@@ -60,6 +54,19 @@ describe('伺服器', () => {
     expect((await act('nope')).status).toBe(404)
     expect((await call('POST', `/api/trips/${id}/actions`, { name: 'hope.add', input: { text: 'x'.repeat(70_000) } }, auth())).status).toBe(413)
     expect(await trip()).toEqual(before)
+  })
+  it('網路斷掉重送同一個修改，只算一次', async () => {
+    const body = { name: 'hope.add', input: { text: '看海' }, seed: 'abcdefgh1234' }
+    for (let i = 0; i < 2; i++) expect((await call('POST', `/api/trips/${id}/actions`, body, auth())).status).toBe(200)
+    expect((await trip()).hopes).toHaveLength(1); expect((await trip()).version).toBe(2)
+    expect((await call('POST', `/api/trips/${id}/actions`, { ...body, seed: '%' }, auth())).status).toBe(400)
+  })
+  it('刪除整趟，紀錄和鑰匙一起刪，家人不能刪', async () => {
+    const t = 'f'.repeat(40), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
+    sql.prepare('INSERT INTO access VALUES (?, ?, ?, ?, ?, ?)').run(h, id, 'm2', '家人', 'companion', '')
+    expect((await call('DELETE', `/api/trips/${id}`, undefined, auth(t))).status).toBe(403)
+    expect((await call('DELETE', `/api/trips/${id}`, undefined, auth())).status).toBe(200)
+    for (const x of ['trips', 'trip_log', 'access']) expect(sql.prepare(`SELECT count(*) n FROM ${x}`).get()).toEqual({ n: 0 })
   })
   it('資料庫不存鑰匙原文，紀錄不能改', () => {
     expect(JSON.stringify(sql.prepare('SELECT * FROM access').all())).not.toContain(token)

@@ -1,3 +1,4 @@
+import { ids } from '../src/core/ids'
 import { ActionError, createTrip, execute, type Actor, type Ctx } from '../src/core/actions'
 import type { LogEntry, Role, Trip } from '../src/core/types'
 
@@ -12,7 +13,8 @@ class Http extends Error { constructor(public status: number, public code: strin
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } })
 const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
-const ctx = (actor: Actor): Ctx => ({ actor, via: 'screen', now: () => new Date().toISOString(), newId: () => crypto.randomUUID().slice(0, 13) })
+/** seed 由手機產生：兩邊算出同樣的編號；網路斷掉重送，也認得出是同一個修改。 */
+const ctx = (actor: Actor, seed = `s${crypto.randomUUID().slice(0, 13)}`): Ctx => ({ actor, via: 'screen', now: () => new Date().toISOString(), newId: ids(seed) })
 
 async function body(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text()
@@ -33,7 +35,8 @@ const bare = ({ log: _l, version: _v, ...t }: Trip) => JSON.stringify(t)
 
 async function create(req: Request, env: Env) {
   // 測試期間要有通行碼才能建立；沒設定就全部關閉
-  const given = req.headers.get('x-test-code') ?? ''
+  let given = req.headers.get('x-test-code') ?? ''
+  try { given = decodeURIComponent(given) } catch { /* 照原樣比 */ }
   if (!env.TEST_CODE || await sha(given) !== await sha(env.TEST_CODE)) throw new Http(403, 'closed', '測試中，還沒開放')
   const { name } = await body(req)
   const c = ctx({ id: 'owner', name: '規劃者', role: 'planner' })
@@ -50,11 +53,13 @@ async function create(req: Request, env: Env) {
 }
 /** 執行一個功能。別人剛好同時改，就用最新的行程再試。 */
 async function act(req: Request, env: Env, id: string) {
-  const { name, input } = await body(req)
+  const { name, input, seed } = await body(req)
+  if (seed !== undefined && !(typeof seed === 'string' && /^[a-z0-9]{12,20}$/.test(seed))) throw new Http(400, 'invalid', '內容格式不對')
   if (typeof name !== 'string') throw new Http(400, 'invalid', '沒有說要做什麼')
   for (let tries = 0; ; tries++) {
     const { actor, trip } = await enter(req, env, id)
-    const r = execute(trip, name, input, ctx(actor))
+    if (seed && trip.log.some((l) => l.id.startsWith(`${seed}-`))) return json({ result: null, version: trip.version, trip })
+    const r = execute(trip, name, input, ctx(actor, seed as string | undefined))
     if (r.trip === trip) return json({ result: r.result, version: trip.version })
     const entry = r.trip.log.at(-1)!
     try {
@@ -71,12 +76,21 @@ async function act(req: Request, env: Env, id: string) {
   }
 }
 
+/** 整趟刪掉，紀錄和鑰匙一起刪。只有規劃者能做，AI 沒有這個入口。 */
+async function remove(req: Request, env: Env, id: string) {
+  if ((await enter(req, env, id)).actor.role !== 'planner') throw new ActionError('forbidden', '你沒有這個權限')
+  await env.DB.batch(['DELETE FROM trip_log WHERE trip_id = ?', 'DELETE FROM access WHERE trip_id = ?', 'DELETE FROM trips WHERE id = ?'].map((q) => env.DB.prepare(q).bind(id)))
+  return json({ ok: true })
+}
+
 export async function handle(req: Request, env: Env): Promise<Response> {
   const path = new URL(req.url).pathname
   try {
+    if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions)?$/)
     if (m && !m[2] && req.method === 'GET') return json({ trip: (await enter(req, env, m[1]!)).trip })
+    if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)
     if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!)
     if (path.startsWith('/api/')) throw new Http(404, 'not_found', '沒有這個功能')
     return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 })

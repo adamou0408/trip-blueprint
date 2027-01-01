@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "e2e": "node e2e/walk.mjs"
+    "e2e": "node e2e/walk.mjs && node --no-warnings e2e/cloud.mjs"
   },
   "dependencies": {
     "preact": "^11.3.0",
