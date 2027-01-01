@@ -63,6 +63,10 @@ export interface Offer {
   /** 硬性不行的原因 */ no?: string
   /** 示範資料，不算查到 */ sim?: true
 }
+/** 省錢的五種做法 */
+export type SavingWay = 'date' | 'stay' | 'pass' | 'meal' | 'ticket'
+/** 採用過的省錢建議。ref 是它改到的東西，那個不在了就不算；start 是採用當時的出發日。 */
+export interface Saved { way: SavingWay; name: string; save: Range | null; ref: string; start: string; at: string; by: string; /** 示範價格 */ sim?: true }
 /** 一餐的一個選項。空字串和 null 都是沒查到；過敏只寫查到的，不猜。評論文字和星等不存。 */
 export interface Eat {
   id: string; /** 哪一餐，行程裡那件事的 id */ item: string; state: 'idea' | 'picked'; title: string; kind: 'sit' | 'snack' | 'store' | 'hotel'
@@ -151,6 +155,8 @@ export interface Trip {
   eats: Eat[]
   /** 全部看過後推薦的那一個：題目 → 推薦和其他選項 */
   best: Record<string, Best>
+  /** 採用過的省錢建議 */
+  saved: Saved[]
   proposals: Proposal[]
   /** AI 填好、等人決定的 */
   drafts: Draft[]
