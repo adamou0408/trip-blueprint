@@ -48,10 +48,10 @@ export function placeOf(id: string): Place {
   return p
 }
 /** 從台北出發的直線距離（公里），取各地的主要機場城市。 */
-const AT: Record<string, [number, number]> = { japan: [35.7, 139.7], korea: [37.5, 127], hongkong: [22.3, 114.2], macau: [22.2, 113.5], thailand: [13.7, 100.5], vietnam: [21, 105.8], singapore: [1.35, 103.8], malaysia: [3.1, 101.7], italy: [41.9, 12.5], dolomites: [46.5, 11.35], switzerland: [47.4, 8.5], usa: [34, -118.2], canada: [49.3, -123.1] }
+export const AT: Record<string, [number, number]> = { taiwan: [25.03, 121.56], japan: [35.7, 139.7], korea: [37.5, 127], hongkong: [22.3, 114.2], macau: [22.2, 113.5], thailand: [13.7, 100.5], vietnam: [21, 105.8], singapore: [1.35, 103.8], malaysia: [3.1, 101.7], italy: [41.9, 12.5], dolomites: [46.5, 11.35], switzerland: [47.4, 8.5], usa: [34, -118.2], canada: [49.3, -123.1] }
 export function kmOf(id: string): number | null {
   const b = AT[id]
-  if (!b) return null
+  if (!b || id === 'taiwan') return null
   const r = Math.PI / 180, [a1, o1, a2, o2] = [25.03 * r, 121.56 * r, b[0] * r, b[1] * r]
   return Math.round(Math.acos(Math.sin(a1) * Math.sin(a2) + Math.cos(a1) * Math.cos(a2) * Math.cos(o1 - o2)) * 63.71) * 100
 }

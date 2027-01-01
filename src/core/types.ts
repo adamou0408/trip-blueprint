@@ -22,7 +22,7 @@ export type Costs = Partial<Record<CostKey, number>>
 /** 開車、找景點、跟著走 */
 export type Duty = 'drive' | 'scout' | 'follow'
 export interface Member { id: string; name: string; age: Age; needs: string[]; /** 先幫忙猜的需求，本人還沒說過 */ guessed?: string[]; duties?: Duty[] }
-export interface Stop { id: string; place: string; name: string; nights: number }
+export interface Stop { id: string; place: string; name: string; nights: number; /** 緯度、經度；沒有就照名字找 */ at?: [number, number] }
 export interface CostLine { range: Range; status: CostStatus; basis: string; source: string; checkedAt: string }
 export interface Decision {
   id: string; station: StationId; choice: string; rejected: string; reason: string; source: string; at: string; by: string

@@ -36,7 +36,7 @@ export function fieldsOf(t: Trip): Field[] {
   return [
     { id: 'where', station: 'pick', name: '去哪裡', purpose: '後面每一格都跟著它走', format: '一到數個地方和各幾晚，照順序', source: false, who: 'ask', actions: ['place.choose', 'stops.set'], pick: 'one' },
     { id: 'people', station: 'pick', name: '誰去、幾天', purpose: '決定花費、走多快、要注意什麼', format: '大人、長輩、小孩各幾位，總共幾天', source: false, who: 'ask', actions: ['trip.setBasics'], pick: 'one' },
-    { id: 'when', station: 'route', name: '哪天出發', purpose: '票價、天氣、公休都看日期', format: '一個日期；可以給兩三個，說明差別', source: false, who: 'ask', actions: ['trip.setStart'], pick: 'one' },
+    { id: 'when', station: 'pick', name: '哪天出發', purpose: '票價、天氣、公休都看日期', format: '一個日期；可以給兩三個，說明差別', source: false, who: 'ask', actions: ['trip.setStart'], pick: 'one' },
     ...entryPlaces(t).map((p): Field => ({
       id: `entry:${p}`, station: 'needs', name: `${placeOf(p).name}入境規定`, purpose: '漏了就進不去', format: '簽證、可停留多久、護照要剩多久效期、出發前要辦的事。只用官方網站，查不到的那一項留空白', source: true, who: 'look', actions: ['entry.set'], pick: 'one',
       fits: (c) => input(c).place === p,

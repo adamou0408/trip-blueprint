@@ -2,7 +2,7 @@ import { hopeState, hopeTitle } from './hopes'
 import { placeOf } from './places'
 import { addDays } from './road'
 import { budget, statusOf } from './status'
-import { dueOf, mustOpen, OPEN_STATIONS, openChecks, templateOf } from './template'
+import { dueOf, mustOpen, OPEN_STATIONS, openChecks, stationName } from './template'
 import { COST_NAME as COST } from './words'
 import type { StationId, Trip } from './types'
 
@@ -25,7 +25,7 @@ const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
 /** 旅遊導圖：整趟的架構、缺的、錢和改動，一次看完。畫面和 AI 看的是同一份。 */
 export function overviewOf(t: Trip): Node[] {
   const s = statusOf(t), b = budget(t)
-  const name = (id: StationId) => templateOf(t.template).stations.find((x) => x.id === id)!.name
+  const name = (id: StationId) => stationName(t.template, id)
   const node = (id: Node['id'], title: string, value: string, note: string, tone: Tone, go: StationId | null, lines: Node['lines'] = []): Node => ({ id, title, value, note, tone, go, lines })
 
   const places = t.stops.map((x) => x.name), country = t.stops[0] && placeOf(t.stops[0].place).name
@@ -38,7 +38,7 @@ export function overviewOf(t: Trip): Node[] {
   const undone = new Set(t.log.map((l) => l.undoes)), log = t.log.slice(1).filter((l) => !l.undoes && !undone.has(l.id)).slice(-5).reverse()
 
   return [
-    node('where', '去哪', places.length ? [...new Set([country, ...places])].slice(0, 3).join('・') : '待選', t.start ? `${md(t.start)}–${md(addDays(t.start, t.days - 1))}，${t.days} 天` : `${t.days} 天，日期未定`, !places.length ? '' : t.start ? 'ok' : 'mid', places.length ? 'route' : 'pick',
+    node('where', '去哪', places.length ? [...new Set([country, ...places])].slice(0, 3).join('・') : '待選', t.start ? `${md(t.start)}–${md(addDays(t.start, t.days - 1))}，${t.days} 天` : `${t.days} 天，日期未定`, !places.length ? '' : t.start ? 'ok' : 'mid', 'pick',
       t.stops.map((x) => ({ text: `${x.name} ${x.nights} 晚`, tone: '' }))),
     node('who', '誰去', `${t.members.length} 人`, others.length ? `${ok.length}/${others.length} 人說可以` : '只有你', others.length && ok.length === others.length ? 'ok' : others.some((m) => reply(m.id)[1] === 'bad') ? 'bad' : others.length ? 'mid' : '', null,
       others.map((m) => ({ text: `${m.name}：${reply(m.id)[0]}`, tone: reply(m.id)[1] }))),
@@ -52,7 +52,7 @@ export function overviewOf(t: Trip): Node[] {
       [...must.map((m) => ({ text: m.text, tone: 'mid' as const })), ...t.deadlines.slice(0, 3).map((d) => ({ text: `${md(d.date)} 前：${d.title}`, tone: 'mid' as const }))]),
     node('talks', '討論', t.settled ? '定案了' : talks.length ? `${talks.length} 件在談` : '還沒有', t.settled ? `${t.settled.by}定案` : others.length ? '大家都能提、都能改' : '邀請家人一起編', t.settled ? 'ok' : talks.length ? 'mid' : '', null,
       talks.map((p) => ({ text: `${p.by}：${p.text.slice(0, 40)}（${Object.values(p.votes ?? {}).filter(Boolean).length} 人贊成）`, tone: '' as const }))),
-    node('steps', '要做的七步', `完成 ${s.done} 步，共 ${s.total} 步`, s.next ? `下一步：${s.next.name}` : '可以出門了', s.recheck.length ? 'bad' : s.ready ? 'ok' : 'mid', s.next?.id ?? null,
+    node('steps', '要做的六步', `完成 ${s.done} 步，共 ${s.total} 步`, s.next ? `下一步：${s.next.name}` : '可以出門了', s.recheck.length ? 'bad' : s.ready ? 'ok' : 'mid', s.next?.id ?? null,
       OPEN_STATIONS.map((x) => { const st = t.steps[x].status; return { text: `${name(x)}：${{ todo: '還沒', done: '好了', skipped: '先略過', recheck: '要重新確認' }[st]}`, tone: ({ todo: '', done: 'ok', skipped: 'mid', recheck: 'bad' } as const)[st] } })),
     node('changes', '改過什麼', log.length ? `${t.log.length - 1} 次` : '還沒改', log[0] ? log[0].summary.slice(0, 24) : '', '', null, log.map((l) => ({ text: `${l.by}：${l.summary.slice(0, 60)}`, tone: '' as const }))),
   ]

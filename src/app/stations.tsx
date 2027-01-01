@@ -7,9 +7,12 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { AGE_NAME, COST_NAME, watchOf } from '../core/actions'
 import { countAges, type Candidate } from '../core/estimate'
 import { kmOf, PLACES, placeOf } from '../core/places'
+import { findCity, whereIs, type City } from '../core/cities'
+import { entryKey } from '../core/entry'
+import { kmApart } from '../core/review'
 import type { budget } from '../core/status'
 import { checksFor, dueOf, isMust, OPEN_STATIONS, prepChecks, templateOf } from '../core/template'
-import type { Age, Care, CareCat, CostKey, Day, DayKind, Item, Trip, Wish } from '../core/types'
+import type { Age, Care, CareCat, CostKey, Day, DayKind, Item, Stop, Trip, Wish } from '../core/types'
 import type { Finding } from '../core/review'
 import { EntryCards } from './desk'
 import { Icon, Scene, WishArt } from './art'
@@ -60,7 +63,7 @@ function PlaceCard({ c, trip, edit, max, keep }: { c: Seen; trip: Trip; edit: bo
   const talks = openTalks(trip, p.id)
   return <article class={`place ${c.tone}`} id="place">
     <Scene kind={p.scene} seed={`c${p.id}`} />
-    <h3>{p.name}{trip.stops[0]?.place === p.id && <em>就去這裡</em>}</h3>
+    <h3>{p.name}{trip.stops.some((s) => s.place === p.id) && <em>在路線上</em>}</h3>
     {edit && <button class="also" aria-pressed={on} aria-label={`${on ? '不比' : '留著比'}${p.name}`} onClick={keep}><Icon n={on ? 'check' : 'plus'} size={18} />{on ? '留著比了' : '留著比'}</button>}
     <div class="in">
       <Fits c={c} />
@@ -100,6 +103,32 @@ function Compare({ list, trip, edit, go, close }: { list: Seen[]; trip: Trip; ed
       <div class="row">{mine.map((c) => <button key={c.place.id} class="primary" onClick={() => { ref.current?.close(); go(c.place.id) }}>就去{c.place.name}</button>)}</div></footer>
   </dialog>
 }
+/** 路線：一站一站加，城市或國家都可以；順序和幾晚之後再調也行。 */
+function RouteCard({ trip, edit }: P) {
+  const [many, setMany] = useState<{ text: string; list: City[] } | null>(null), [tidy, setTidy] = useState(false)
+  const stops = trip.stops, save = (list: Omit<Stop, 'id'>[]) => act('stops.set', { stops: list }), put = (i: number, x: Partial<Stop>) => save(stops.map((s, k) => (k === i ? { ...s, ...x } : s)))
+  const add = (place: string, name: string) => { if (act('stops.add', { place, name })) setMany(null) }
+  const ask = (text: string) => { const list = findCity(text), c = PLACES.find((p) => p.name === text.trim()); if (c) add(c.id, c.name); else if (list.length === 1) add(list[0]!.place, list[0]!.name); else setMany({ text: text.trim().slice(0, 60), list }); return true }
+  const km = (a: [number, number], b: [number, number]) => Math.round(kmApart(a, b) / 10) * 10, countries = [...new Set(stops.map((s) => entryKey(s.place)))]
+  return <Card title={`${trip.days} 天，${stops.length} 站`} icon="route" cls="routecard">
+    <div class="nights">{stops.map((s, i) => <i key={s.id} style={{ flex: Math.max(s.nights, 0.4), background: TONES[i % 6] }}>{s.nights}</i>)}</div>
+    <ol>{stops.map((s, i) => { const far = i ? km(whereIs(stops[i - 1]!), whereIs(s)) : 0; return <li key={s.id}>
+      {i > 0 && <p class="leg"><Icon n={stops[i - 1]!.place !== s.place ? 'plane' : 'move'} size={16} />{far ? `直線約 ${far.toLocaleString('en-US')} 公里` : '很近'}</p>}
+      <fieldset class="stop" disabled={!edit} style={{ '--c': TONES[i % 6] }}><i>{i + 1}</i>
+        <input aria-label={`第 ${i + 1} 站`} maxLength={60} value={s.name} onChange={(e) => { const name = e.currentTarget.value.trim() || s.name, c = findCity(name).find((x) => x.place === s.place); put(i, { name, at: c?.at }) }} />
+        <button aria-label={`${s.name}少一晚`} disabled={!edit || !s.nights} onClick={() => put(i, { nights: s.nights - 1 })}><Icon n="minus" /></button><b>{s.nights} 晚</b><button aria-label={`${s.name}多一晚`} onClick={() => put(i, { nights: s.nights + 1 })}><Icon n="plus" /></button>
+        {stops.length > 1 && edit && tidy && <span class="order">{i > 0 && <button aria-label={`${s.name}往前`} onClick={() => save(stops.map((x, k) => (k === i - 1 ? s : k === i ? stops[i - 1]! : x)))}><Icon n="up" size={18} />往前</button>}<button aria-label={`拿掉${s.name}`} onClick={() => save(stops.filter((x) => x !== s))}><Icon n="close" size={18} />拿掉</button></span>}</fieldset></li> })}</ol>
+    {countries.length > 1 && <p class="fine">機票先用最遠那一國的來回估，國和國之間的票還沒算。</p>}
+    {edit && stops.length > 1 && <button class="text" aria-expanded={tidy} onClick={() => setTidy(!tidy)}>{tidy ? '排好了' : '調整順序或拿掉'}</button>}
+    {edit && <AddLine label="加一站" draft="stop" placeholder="城市或國家，例如京都" onAdd={ask} />}
+    {many && <div class="which" role="status"><p><b>{many.list.length ? `你說的「${many.text}」是哪一個？` : `「${many.text}」在哪一國？`}</b></p><div class="chips">{many.list.length ? many.list.map((c) => <button key={c.place + c.name} onClick={() => add(c.place, c.name)}>{c.hint ?? `${placeOf(c.place).name}的${c.name}`}</button>) : PLACES.map((p) => <button key={p.id} onClick={() => add(p.id, many.text)}>{p.name}</button>)}</div><button class="text" onClick={() => setMany(null)}>先不加</button></div>}
+  </Card>
+}
+function When({ trip, edit }: P) {
+  const fests = festivalsAt([...new Set(trip.stops.map((s) => s.place))])
+  return <Card title="哪天出發" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} />{!trip.start && <p class="hint">還不知道可以先空著</p>}
+    {edit && fests.length > 0 && <details class="more"><summary>跟著節慶去<Icon n="next" size={18} /></summary><div class="chips">{fests.map((f) => <button key={f.id} aria-pressed={festivalOf(trip)?.id === f.id} onClick={() => act('trip.setStart', { start: f.from })}>{f.name}<small>{festivalCard(f).dates}</small></button>)}</div></details>}</Card>
+}
 const MONTHS = [11, 12, 1, 2, 3, 4, 7]
 /** 這一頁只有三樣：想要什麼、世界地圖、一個按鈕。 */
 export function Pick({ trip, edit, next }: P & { next: () => void }) {
@@ -108,15 +137,18 @@ export function Pick({ trip, edit, next }: P & { next: () => void }) {
   const max = Math.max(1, ...list.map((c) => c.range?.[1] ?? 0))
   const set = (k: Age) => (v: number) => act('trip.setBasics', { [k]: v })
   const short = trip.shortlist, chosen = trip.stops[0]?.place ?? null
-  const [look, setLook] = useState<string | null>(chosen), [vs, setVs] = useState(false)
+  const [look, setLook] = useState<string | null>(null), [vs, setVs] = useState(false)
   const at = list.find((c) => c.place.id === look)
   const fits = list.filter((c) => c.match === 'all'), some = list.filter((c) => c.match === 'some'), no = list.filter((c) => c.match === 'none')
   const season = seasonal(trip.wishes)
   const keep = (id: string) => { const on = short.includes(id); if (!on && short.length === 3) return toast('最多比三個，先拿掉一個'); act('place.shortlist', { places: on ? short.filter((x) => x !== id) : [...short, id] }) }
   const see = (id: string) => { setLook(id); requestAnimationFrame(() => document.getElementById('place')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }
-  const go = (id: string) => { if (id === chosen || act('place.choose', { place: id })) done() }
-  const done = () => { if (edit && trip.steps.pick.status !== 'done') act('station.confirm', { station: 'pick' }); next() }
-  const one = look ?? (short.length === 1 ? short[0]! : chosen)
+  const sure = () => { if (edit && trip.steps.pick.status !== 'done') act('station.confirm', { station: 'pick' }) }
+  const top = () => { setLook(null); requestAnimationFrame(() => document.getElementById('world')?.scrollIntoView({ block: 'start', behavior: 'smooth' })) }
+  const go = (id: string) => { if (act('place.choose', { place: id })) { sure(); top() } }
+  const more = (id: string) => { if (act('stops.add', { place: id })) top() }
+  const done = () => { sure(); next() }
+  const one = look ?? (short.length === 1 ? short[0]! : null), visit = trip.stops.some((s) => s.place === one)
   const cand = (c: Seen) => { const p = c.place; return <button key={p.id} class={`cand ${c.match === 'none' ? 'out' : c.tone} ${at === c ? 'at' : ''}`} onClick={() => see(p.id)} aria-label={`看${p.name}`}><Scene kind={p.scene} seed={`m${p.id}`} /><b>{p.name}{short.includes(p.id) && <Icon n="check" size={18} />}</b><small>{c.range ? span(c.range) : '先不估'}</small><small>{p.hours ? `飛 ${p.hours[0]} 時起` : '不用飛'}</small>{c.match !== 'all' && c.warn[0] && <small class="lack">{c.match === 'none' && c.out ? c.warn.at(-1) : c.warn[0]}</small>}</button> }
   return <>
     <Card title="誰去、幾天" icon="needs"><fieldset disabled={!edit} class="three">
@@ -129,16 +161,19 @@ export function Pick({ trip, edit, next }: P & { next: () => void }) {
       {season.length > 0 && (trip.start ? <p class="hint">照 {monthOf(trip)} 月出發來看{WISH_WORD[season[0]!]}</p> : <><p class="hint">{WISH_WORD[season[0]!]}要看月份，大概幾月去？</p><div class="chips months">{MONTHS.map((m) => <button key={m} disabled={!edit} aria-pressed={trip.month === m} onClick={() => act('trip.setBasics', { month: trip.month === m ? null : m })}>{m} 月</button>)}</div></>)}</Card>
     <Card title="去哪裡" icon="abroad" cls="where-to">
       <div class="seg fly" role="group" aria-label="最多飛多久">{FLY.map(([h, t]) => <button key={t} disabled={!edit} aria-pressed={trip.maxHours === h} onClick={() => act('trip.setCares', { maxHours: h })}>{t}</button>)}</div>
-      <WorldMap key={String(trip.maxHours)} list={list} at={look ?? ''} pick={see} near={trip.maxHours !== null} />
+      <WorldMap key={String(trip.maxHours)} list={list} at={look ?? ''} pick={see} near={trip.maxHours !== null} stops={trip.stops} />
       {at && <PlaceCard key={at.place.id} c={at} trip={trip} edit={edit} max={max} keep={() => keep(at.place.id)} />}
-      {fits.length > 0 ? <><p class="hint pickhint"><b>{trip.wishes.length || trip.maxHours !== null ? `全部符合 ${fits.length} 個` : '點一個看看'}</b></p><div class="cands">{fits.map(cand)}</div></>
-        : <div class="relax"><p><b>沒有全部符合的地方</b></p>{edit && loose.slice(0, 2).map((x) => <button key={x.wish ?? 'fly'} onClick={() => (x.wish ? act('trip.setBasics', { wishes: trip.wishes.filter((w) => w !== x.wish) }) : act('trip.setCares', { maxHours: null }))}>{x.wish ? `不要${WISH_WORD[x.wish]}` : '飛多久都可以'}，就有 {x.n} 個</button>)}</div>}
-      {some.length > 0 && <><p class="hint pickhint"><b>少一兩樣 {some.length} 個</b></p><div class="cands">{some.map(cand)}</div></>}
-      {no.length > 0 && <details class="cares"><summary>這次不適合 {no.length} 個<Icon n="next" size={18} /></summary><div class="cands">{no.map(cand)}</div></details>}
+      {chosen && <p class="hint">想多去一個地方，點地圖或下面打字加</p>}
+      {!chosen && (fits.length > 0 ? <><p class="hint pickhint"><b>{trip.wishes.length || trip.maxHours !== null ? `全部符合 ${fits.length} 個` : '點一個看看'}</b></p><div class="cands">{fits.map(cand)}</div></>
+        : <div class="relax"><p><b>沒有全部符合的地方</b></p>{edit && loose.slice(0, 2).map((x) => <button key={x.wish ?? 'fly'} onClick={() => (x.wish ? act('trip.setBasics', { wishes: trip.wishes.filter((w) => w !== x.wish) }) : act('trip.setCares', { maxHours: null }))}>{x.wish ? `不要${WISH_WORD[x.wish]}` : '飛多久都可以'}，就有 {x.n} 個</button>)}</div>)}
+      {!chosen && some.length > 0 && <><p class="hint pickhint"><b>少一兩樣 {some.length} 個</b></p><div class="cands">{some.map(cand)}</div></>}
+      {!chosen && no.length > 0 && <details class="cares"><summary>這次不適合 {no.length} 個<Icon n="next" size={18} /></summary><div class="cands">{no.map(cand)}</div></details>}
       <CareSettings trip={trip} edit={edit} />
     </Card>
+    {chosen && <><RouteCard trip={trip} edit={edit} /><When trip={trip} edit={edit} /><Money trip={trip} edit={edit} cap /></>}
     <div class="bottom">{!edit ? <button class="primary" onClick={next}>下一步</button>
-      : chosen && one === chosen ? <button class="primary" onClick={done}><Icon n="check" />就去{placeOf(chosen).name}，下一步</button>
+      : chosen && one && !visit ? <><button class="primary" onClick={() => more(one)}><Icon n="plus" />路線加上{placeOf(one).name}</button><button onClick={() => go(one)}>只去這裡</button></>
+      : chosen ? <button class="primary" onClick={done}>下一步</button>
       : short.length > 1 ? <button class="primary" onClick={() => setVs(true)}><Icon n="swap" />比一比（{short.length} 個）</button>
       : one ? <button class="primary" onClick={() => go(one)}>就去{placeOf(one).name}</button>
       : <button class="primary" onClick={() => document.getElementById('world')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}><Icon n="pick" />點地圖選一個地方</button>}</div>
@@ -168,28 +203,6 @@ export function Needs({ trip, edit }: P) {
 }
 
 const TONES = ['var(--sea)', 'var(--coral)', 'var(--violet)', 'var(--leaf)', 'var(--blue)', 'var(--sun)']
-export function Route({ trip, edit }: P) {
-  const save = (stops: { id?: string; place: string; name: string; nights: number }[]) => act('stops.set', { stops })
-  const fests = festivalsAt(trip.stops.map((s) => s.place))
-  return <>
-    <Card title="出發日" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} />
-      {edit && fests.length > 0 && <><p class="hint">{placeOf(trip.stops[0]!.place).name}的節慶，點了就排在那時候</p><div class="chips">{fests.map((f) => <button key={f.id} aria-pressed={festivalOf(trip)?.id === f.id} onClick={() => act('trip.setStart', { start: f.from })}>{f.name}<small>{festivalCard(f).dates}</small></button>)}</div></>}</Card>
-    {trip.stops.length > 0 && <Card title={`${trip.days} 天，住 ${trip.stops.length} 個地方`} icon="stay">
-      <div class="nights">{trip.stops.map((s, i) => <i key={s.id} style={{ flex: Math.max(s.nights, 0.4), background: TONES[i % 6] }}>{s.nights}</i>)}</div>
-      {trip.stops.map((s, i) => (
-        <fieldset key={s.id} class="stop" disabled={!edit} style={{ '--c': TONES[i % 6] }}>
-          <input aria-label="住哪裡" maxLength={60} value={s.name} onChange={(e) => save(trip.stops.map((x) => (x === s ? { ...x, name: e.currentTarget.value.trim() || s.name } : x)))} />
-          <button aria-label={`${s.name}少一晚`} disabled={!edit || !s.nights} onClick={() => save(trip.stops.map((x) => (x === s ? { ...x, nights: x.nights - 1 } : x)))}><Icon n="minus" /></button><b>{s.nights} 晚</b>
-          <button aria-label={`${s.name}多一晚`} onClick={() => save(trip.stops.map((x) => (x === s ? { ...x, nights: x.nights + 1 } : x)))}><Icon n="plus" /></button>
-          {trip.stops.length > 1 && <button aria-label={`拿掉${s.name}`} onClick={() => save(trip.stops.filter((x) => x !== s))}><Icon n="close" /></button>}
-        </fieldset>
-      ))}
-      {edit && <label class="wide select"><Icon n="plus" />再住一個地方<select value="" onChange={(e) => { const p = placeOf(e.currentTarget.value); e.currentTarget.value = ''; save([...trip.stops, { place: p.id, name: p.name, nights: 1 }]) }}><option value="" disabled>選地方</option>{PLACES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-    </Card>}
-    <Money trip={trip} edit={edit} cap />
-  </>
-}
-
 const VERDICT = { ok: ['夠用', 'ok'], tight: ['可能超過', 'mid'], over: ['最低也超過', 'bad'] } as const
 export function Money({ trip, edit = false, cap = false }: { trip: Trip; edit?: boolean; cap?: boolean }) {
   const b = query<ReturnType<typeof budget>>(trip, 'trip.budget')

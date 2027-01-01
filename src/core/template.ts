@@ -19,15 +19,18 @@ export function templateOf(version: number): Template {
   return t
 }
 export const STATIONS = v1.stations.map((s) => s.id as StationId)
-/** 規劃的七站；後兩站「旅途中」和「分享」有自己的畫面。 */
-export const OPEN_STATIONS = STATIONS.slice(0, 7)
+/** 規劃的六步；「日期與路線」併進「去哪裡」，以前的紀錄還留著。後兩站「旅途中」和「分享」有自己的畫面。 */
+export const OPEN_STATIONS: StationId[] = STATIONS.slice(0, 7).filter((s) => s !== 'route')
+/** 以前叫「挑國家」和「日期與路線」，現在是同一步。 */
+export const stationName = (version: number, id: StationId) => (id === 'pick' || id === 'route' ? '去哪裡' : templateOf(version).stations.find((s) => s.id === id)!.name)
 
 export function checksFor(trip: Trip, station: StationId): (TemplateCheck & { group?: string })[] {
   const t = templateOf(trip.template)
+  const here = (s: StationId) => s === station || (station === 'pick' && s === 'route')
   return [
-    ...(t.stations.find((s) => s.id === station)?.checks ?? []),
+    ...t.stations.filter((s) => here(s.id)).flatMap((s) => s.checks),
     ...t.groups.filter((g) => trip.groups.includes(g.id))
-      .flatMap((g) => g.checks.filter((c) => c.station === station).map((c) => ({ ...c, group: g.id }))),
+      .flatMap((g) => g.checks.filter((c) => here(c.station)).map((c) => ({ ...c, group: g.id }))),
   ]
 }
 /** 每件事自己的出發前檢查，都集中在「出門前確認」。 */
@@ -51,7 +54,7 @@ export function dueOf(trip: Trip, id: string): string {
 export function tipOf(t: Trip, s: StationId): string | null {
   const abroad = t.stops.some((x) => x.place !== 'taiwan')
   if (s === 'needs' && abroad) return '要出國，先看一眼每個人的護照哪天到期'
-  if (s === 'route' && t.start && t.members.length > 1) return '先問大家這幾天能不能請假'
+  if (s === 'pick' && t.start && t.members.length > 1) return '先問大家這幾天能不能請假'
   if (s === 'book' && Object.values(t.costs).some((c) => c?.status === 'booked') && !t.deadlines.length) return '訂好了，記下免費取消到哪一天'
   if (s === 'sights' && t.spots.length > 1 && !t.spots.some((x) => x.rain)) return '加一個下雨也能去的'
   if (s === 'daily' && (t.plan[0]?.items.length ?? 0) > 4) return '抵達那天排鬆一點'

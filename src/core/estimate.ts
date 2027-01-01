@@ -25,8 +25,10 @@ export function estimate(legs: { place: string; days: number }[], members: Membe
   const c = countAges(members)
   const first = legs[0]
   if (!first || !members.length) return null
-  const fare = placeOf(first.place).fare
-  if (fare === null) return null
+  // 跑好幾國時，用最遠那一國的來回票估；國和國之間的票另外查
+  const fares = legs.map((l) => placeOf(l.place).fare)
+  if (fares.some((f) => f === null)) return null
+  const fare = Math.max(...(fares as number[]))
   let low = 0, high = 0
   for (const leg of legs) {
     const daily = placeOf(leg.place).daily

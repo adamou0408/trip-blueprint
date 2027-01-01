@@ -13,10 +13,11 @@ import { nowOf, weatherOf } from './road'
 import { CARE, CARES, isOff, oldCares } from './cares'
 import { review, reviewGaps } from './review'
 import { versus } from './versus'
+import { isWholeCountry } from './cities'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
-import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
+import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, stationName as nameOf, STATIONS, templateOf } from './template'
 import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
@@ -57,7 +58,8 @@ const count = (max: number) => z.number().int().min(0).max(max)
 const money = z.number().min(0).max(100_000_000)
 const date = z.union([z.literal(''), z.iso.date()])
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-const station = z.enum(OPEN_STATIONS as [StationId, ...StationId[]])
+/** 以前的「日期與路線」就是現在的「去哪裡」 */
+const station = z.enum(['route', ...OPEN_STATIONS] as [StationId, ...StationId[]]).transform((x): StationId => (x === 'route' ? 'pick' : x))
 const costKey = z.enum(['food', 'wear', 'stay', 'move', 'ticket', 'other'])
 const care = z.enum(CARES as [Care, ...Care[]])
 const costs = z.partialRecord(costKey, money)
@@ -333,12 +335,29 @@ export const ACTIONS: Record<string, Action> = {
   'trip.setStart': def({ title: '出發日', level: 'write', roles: PC, input: z.object({ start: date }), run(t, i) { t.start = i.start; touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
   'stops.set': def({
     title: '住哪裡、各幾晚', level: 'write', roles: PC, whole: () => ['stops', 'days'],
-    input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60) })).min(1).max(20) }),
+    input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60), /** 緯度、經度，地圖連線用 */ at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() })).min(1).max(20) }),
     run(t, i, ctx) {
       t.stops = i.stops.map((s) => ({ ...s, id: s.id ?? ctx.newId() }))
       t.days = t.stops.reduce((n, s) => n + s.nights, 0) + 1
       suggestGroups(t); reestimate(t); touch(t, 'route')
       return t.stops.map((s) => `${s.name} ${s.nights} 晚`).join('、')
+    },
+  }),
+  'stops.add': def({
+    title: '路線多一站', level: 'write', roles: PC, whole: () => ['stops', 'days'], input: z.object({ place: placeId, name: name.optional() }),
+    run(t, i, ctx) {
+      const s = { id: ctx.newId(), place: i.place, name: i.name ?? placeOf(i.place).name, nights: 1 }, whole = t.stops.find((x) => x.place === s.place && isWholeCountry(x))
+      if (t.stops.length >= 20) throw new ActionError('invalid', '最多 20 站')
+      // 原本只寫國家，現在知道是哪個城市，就換掉，不多一站
+      if (whole && !isWholeCountry(s)) { whole.name = s.name; delete whole.at; touch(t, 'route'); return `${placeOf(s.place).name}去${s.name}` }
+      // 天數先不變，從住最久的那一站分幾晚出來
+      const long = [...t.stops].sort((a, b) => b.nights - a.nights)[0]
+      if (long && long.nights > 1) { s.nights = Math.floor(long.nights / 2); long.nights -= s.nights }
+      const last = t.stops.findLastIndex((x) => x.place === s.place)
+      t.stops.splice(last < 0 ? t.stops.length : last + 1, 0, s)
+      t.days = t.stops.reduce((n, x) => n + x.nights, 0) + 1
+      suggestGroups(t); reestimate(t); touch(t, 'route')
+      return `多一站：${s.name} ${s.nights} 晚`
     },
   }),
   'cap.set': def({ title: '預算上限', level: 'write', roles: PC, input: z.object({ cap: money.nullable() }), run(t, i) { t.cap = i.cap; return i.cap === null ? '不設上限' : `上限 ${i.cap.toLocaleString('en-US')} 元` } }),
@@ -722,7 +741,7 @@ export const draftMoved = (t: Trip, d: Draft) => d.options.some((o) => o.calls.s
 export function draftEffect(t: Trip, d: Draft, option: number, ctx: Ctx): string[] | null {
   try { return batch(t, d.options[option]!.calls, { ...ctx, via: 'ai', newId: trial() }).summaries } catch { return null }
 }
-const stationName = (t: Trip, id: StationId) => templateOf(t.template).stations.find((s) => s.id === id)!.name
+const stationName = (t: Trip, id: StationId) => nameOf(t.template, id)
 
 export function lastUndoable(t: Trip): LogEntry | undefined {
   const undone = new Set(t.log.map((l) => l.undoes))

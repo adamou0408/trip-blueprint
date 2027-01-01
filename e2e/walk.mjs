@@ -38,7 +38,7 @@ try {
     // 台灣那趟用 AI 開場，日本那趟全部用點的；兩種都要走得完
     if (place === '台灣') {
       await page.getByLabel('跟 AI 說').fill('三天，兩個大人、一個長輩、一個小孩'); await tap(btn('送出')); await tap(btn('對，放進去')); await page.getByText('已放進行程').waitFor()
-      await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('完成 0 步，共 7 步').waitFor(); await shot('0對話')
+      await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('完成 0 步，共 6 步').waitFor(); await shot('0對話')
     }
     // 許願：用說的、貼連結、放截圖
     await fold('許願清單')
@@ -63,14 +63,18 @@ try {
       await tap(btn('比一比（2 個）')); await page.locator('.when button').nth(1).click(); await page.locator('.versus td button', { hasText: '度' }).first().click(); await page.locator('.why a').waitFor(); if (await page.locator('.versus').evaluate((e) => e.scrollWidth > e.clientWidth)) errors.push('比一比太寬'); await page.locator('.when button').nth(1).click(); await tap(btn('問問家人')); await tap(page.locator('.ask .people button').first()); await tap(btn(`投${place}`)); await page.screenshot({ path: `${shots || '/tmp'}/${place}-1比一比.png` })
       await tap(page.locator('.compare').getByRole('button', { name: `就去${place}` }))
     }
+    await page.getByLabel('出發日', { exact: true }).fill('2027-04-02'); taps++
+    if (place === '日本') {
+      const add = async (x) => { await page.getByRole('textbox', { name: '加一站' }).fill(x); await tap(btn('加一站')) }
+      await add('京都'); await add('溫哥華'); await page.getByText('是哪一個').waitFor(); await tap(btn('先不加')); await add('大阪')
+      if (await page.locator('.routecard li').count() !== 2) errors.push('路線不是兩站')
+    }
+    await page.getByRole('spinbutton').fill('200000'); await page.getByRole('spinbutton').blur(); taps++
+    await noOverflow('路線'); await shot('2路線'); await tap(btn('下一步'))
     await page.getByText('每個人需要什麼').waitFor()
     await shot('2需求前')
     await tap(btn('大人 1走不久'))
-    await done('2需求')
-    await page.getByLabel('出發日', { exact: true }).fill('2027-04-02'); taps++
-    if (place === '日本') { await page.getByRole('combobox').selectOption('japan'); taps++ }
-    await page.getByRole('spinbutton').fill('200000'); await page.getByRole('spinbutton').blur(); taps++
-    await done('3路線')
+    await done('3需求')
     for (const [k, v] of [['交通', '8000'], ['住宿', '12000']]) { await page.getByLabel(`${k}金額`).fill(v); await tap(page.locator('.costrow', { hasText: k }).getByRole('button', { name: '已訂' })) }
     await done('4交通')
     for (const s of ['夕陽海灘', '室內市集']) { await page.getByRole('textbox', { name: '加景點' }).fill(s); await tap(btn('加景點')) }
@@ -86,7 +90,7 @@ try {
     console.log(`${place}：排好行程點 ${taps} 下`)
 
     // 改前面，後面要提醒；復原後回到可以出門
-    await tap(page.locator('.steps li button').nth(2))
+    await tap(page.locator('.steps li button').nth(0))
     await page.getByLabel('出發日', { exact: true }).fill('2027-05-01')
     await tap(btn('返回')); await page.getByText('重新確認').first().waitFor(); await shot('9重新確認')
     await tap(btn('改過什麼')); await tap(btn('復原上一步')); await page.screenshot({ path: `${shots || '/tmp'}/${place}-10紀錄.png` }); await tap(btn('關閉'))

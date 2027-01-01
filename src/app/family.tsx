@@ -42,7 +42,7 @@ export function People({ trip, boss }: { trip: Trip; boss: boolean }) {
         {!boss ? null : real ? trip.invited[m.id] ? <div class="pair"><button onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />再傳一次</button><button onClick={() => { if (act('member.uninvite', { member: m.id })) toast(`${m.name}的連結打不開了`) }}>收回</button></div>
           : <button class={m === first ? 'primary' : ''} onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />邀請一起編</button>
         : trip.invited[m.id] ? <button onClick={() => setAs(m.id)}><Icon n="phone" />用他的手機看</button> : <button class={m === first ? 'primary' : ''} onClick={() => { if (act('member.invite', { member: m.id })) toast(`邀請${m.name}（模擬，沒有真的傳出去）`) }}><Icon n="trip" />邀請一起編</button>}</div> })}
-      {!rest.length && <p class="hint">在「挑國家」加上一起去的人。</p>}
+      {!rest.length && <p class="hint">在「去哪裡」加上一起去的人。</p>}
       {boss && rest.length > 0 && <p class="fine">{real ? '拿到連結的人就能看、能改、能討論，只傳給本人。' : '這趟只存在這支手機，先切換身分試試。存到雲端的旅行才有真的連結。'}</p>}
     </Card>
   </>
