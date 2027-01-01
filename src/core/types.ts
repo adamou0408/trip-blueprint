@@ -54,6 +54,10 @@ export interface Offer {
   note: string; url: string; from: string; to: string; checkedAt: string; by: string
   /** 示範資料，不算查到 */ sim?: true
 }
+/** 省錢的五種做法 */
+export type SavingWay = 'date' | 'stay' | 'pass' | 'meal' | 'ticket'
+/** 採用過的省錢建議。ref 是它改到的東西，那個不在了就不算；start 是採用當時的出發日。 */
+export interface Saved { way: SavingWay; name: string; save: Range | null; ref: string; start: string; at: string; by: string; /** 示範價格 */ sim?: true }
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
 /** 一則討論：可以針對某一天、某件事或某個景點，大家投票、接著說。 */
 export interface Proposal {
@@ -126,6 +130,8 @@ export interface Trip {
   offers: Offer[]
   /** 全部看過後推薦的那一個：題目 → 推薦和其他選項 */
   best: Record<string, Best>
+  /** 採用過的省錢建議 */
+  saved: Saved[]
   proposals: Proposal[]
   /** AI 填好、等人決定的 */
   drafts: Draft[]

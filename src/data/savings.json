@@ -1,0 +1,17 @@
+{
+  "checkedAt": "2027-01-01",
+  "jpy": { "rate": 0.2033, "title": "Trading Economics：日圓兌新台幣", "url": "https://zh.tradingeconomics.com/jpytwd:cur" },
+  "saturday": {
+    "note": "週六比平日貴幾倍；日本是 2026 年 2 到 9 月雙人房最低掛牌價，平日是週一到週四",
+    "japan": { "title": "HotelBank：平日和週六的房價", "url": "https://hotelbank.jp/trends/business-hotel-double-room-average-rate-2026-major-cities-weekday-saturday-yoy/",
+      "city": { "東京": 1.44, "大阪": 1.52, "京都": 1.45, "福岡": 1.81, "札幌": 1.67, "名古屋": 1.66, "仙台": 1.98, "廣島": 1.63, "神戶": 1.83, "橫濱": 1.95, "那霸": 1.27 } },
+    "taiwan": { "title": "宜蘭住宿網：平日便宜 2 到 3 成", "url": "https://www.goez.tw/news/weekday-booking-saves-30-percent", "off": [0.2, 0.3] }
+  },
+  "ward": { "city": "東京", "title": "HotelBank：東京各區房價", "url": "https://hotelbank.jp/lifestyle/tokyo-cheap-consecutive-nights-guide-2026/", "from": ["中央區", 25045], "to": [["北區", 16371], ["大田區", 18408]] },
+  "pass": {
+    "東京": { "name": "東京地鐵 24／48／72 小時券", "title": "東京地鐵：旅客券", "url": "https://www.tokyometro.jp/en/ticket/value/travel/", "days": [1000, 1500, 2000], "kid": 0.5, "fare": [178, 209], "fareTitle": "東京地鐵：單程票價", "fareUrl": "https://www.tokyometro.jp/en/ticket/regular/index.html" },
+    "大阪": { "name": "大阪地鐵一日券", "title": "大阪地鐵：一日券", "url": "https://subway.osakametro.co.jp/en/guide/page/enjoy-eco.php", "week": 820, "end": 620, "kidDay": 310, "kid": 0.5, "fare": [190, 240], "fareTitle": "大阪地鐵單程票價整理", "fareUrl": "https://pricey.jp/web/articles/4566" }
+  },
+  "elder": { "title": "老人福利法第 25 條", "url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0050037" },
+  "early": { "title": "高鐵早鳥票怎麼買", "url": "https://twtransitmeow.com.tw/articles/hsr-early-bird-ticket-guide/", "off": [0.1, 0.35], "before": 5 }
+}

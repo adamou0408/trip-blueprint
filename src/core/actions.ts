@@ -19,6 +19,7 @@ import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { boardError, pickOf } from './best'
 import { kindOf, topicAt } from './topics'
+import { savings, savingView } from './saving'
 import { budget, range, statusOf } from './status'
 import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, stationName as nameOf, STATIONS, templateOf } from './template'
 import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
@@ -499,6 +500,22 @@ export const ACTIONS: Record<string, Action> = {
       return `${x.title}改成${o.name}`
     },
   }),
+  // ── 省錢 ──
+  'saving.list': def({ title: '怎麼省錢：全部看過，推薦一個', level: 'read', roles: PC, input: none, run: (t, _i, ctx) => savingView(t, ctx.now().slice(0, 10)) }),
+  'saving.adopt': def({
+    title: '照這個方法省', level: 'human', roles: PC, input: z.object({ id: z.string().max(80) }),
+    run(t, i, ctx) {
+      if (t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
+      const list = savings(t, ctx.now().slice(0, 10)), x = list.find((s) => s.id === i.id)
+      if (!x) throw new ActionError('stale', '行程剛改過，再看一次怎麼省')
+      if (x.no) throw new ActionError('blocked', x.no)
+      for (const c of x.calls) { const { a, input } = resolve(c, ctx); a.run(t, input, ctx) }
+      t.saved = [...t.saved.filter((s) => s.ref !== x.ref && !(s.way === 'date' && x.way === 'date')), { way: x.way, name: x.name, save: x.save ?? null, ref: x.ref, start: t.start, at: ctx.now(), by: ctx.actor.name, ...(x.sim ? { sim: true as const } : {}) }]
+      // 換住宿時，選住宿的功能已經記過原因
+      if (x.calls[0]?.name !== 'offer.pick') t.decisions.push({ id: ctx.newId(), station: x.way === 'date' ? 'pick' : 'book', choice: x.name, rejected: list.filter((s) => s !== x && !s.no).map((s) => s.name).join('、').slice(0, 200), reason: x.plus.join('，').slice(0, 200), source: x.marks.find((m) => m.src)?.src?.url ?? '', at: ctx.now(), by: ctx.actor.name })
+      return `省錢：${x.name}`
+    },
+  }),
   'deadline.add': def({
     title: '加一個期限', level: 'write', roles: PC, input: z.object({ title: name, date: z.iso.date(), ifMissed: text().default('') }),
     run(t, i, ctx) { t.deadlines.push({ id: ctx.newId(), ...i }); t.deadlines.sort((a, b) => a.date.localeCompare(b.date)); return `期限：${i.title}` },
@@ -897,7 +914,7 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], best: t.best ?? {}, passport: t.passport ?? HOME_PASSPORT })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], best: t.best ?? {}, saved: t.saved ?? [], passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
@@ -905,7 +922,7 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wishes: [], watch: {}, facts: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], best: {}, proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], best: {}, saved: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })

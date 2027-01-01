@@ -71,6 +71,11 @@ try {
       if (await page.locator('.routecard li').count() !== 2) errors.push('路線不是兩站')
     }
     await page.getByRole('spinbutton').fill('200000'); await page.getByRole('spinbutton').blur(); taps++
+    // 怎麼省：五種都看過只推薦一個，採用後一步復原；不算進點幾下
+    const save = page.locator('.savings'); await save.locator('.bestmore > summary').click(); if (await save.locator('.bestrest > li').count() !== 4) errors.push('省錢沒有看過五種')
+    await noOverflow('省錢'); if (shots) await save.screenshot({ path: `${shots}/${place}-2省錢.png` })
+    await save.getByRole('button', { name: /^最值得先做就用/ }).click(); await save.locator('.savedlist li').waitFor(); if (shots) await save.screenshot({ path: `${shots}/${place}-2省錢採用.png` })
+    await btn('復原').click(); await save.locator('.savedlist').waitFor({ state: 'detached' })
     await noOverflow('路線'); await shot('2路線'); await tap(btn('下一步'))
     await page.getByText('每個人需要什麼').waitFor()
     await shot('2需求前')
