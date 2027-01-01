@@ -27,11 +27,16 @@ try {
 
     await page.goto('http://localhost:4179/')
     await shot('0首頁')
+    // 看範例、看節慶、開了又離開，都不會留在我的旅行
+    const mine = page.getByRole('heading', { name: '我的旅行' })
+    await page.locator('.ref').nth(1).click(); await page.getByText('主題樂園').first().waitFor(); await noOverflow('範例'); await shot('0範例'); await btn('只是看看').click()
+    await page.locator('.fest button').nth(1).click(); await page.getByText('日本・京都').waitFor(); await noOverflow('節慶'); await shot('0節慶'); await btn('只是看看').click()
+    await btn('開始一趟旅行').click(); await btn('返回').click(); await btn('開始一趟旅行').waitFor(); if (await mine.count()) errors.push('只是看看也被存下來')
     await tap(btn('開始一趟旅行'))
     // 台灣那趟用 AI 開場，日本那趟全部用點的；兩種都要走得完
     if (place === '台灣') {
       await page.getByLabel('跟 AI 說').fill('三天，兩個大人、一個長輩、一個小孩'); await tap(btn('送出')); await tap(btn('對，放進去')); await page.getByText('已放進行程').waitFor()
-      await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('下一步是「挑國家」').waitFor(); await shot('0對話')
+      await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('進度：0/7 站').waitFor(); await shot('0對話')
     }
     // 許願：用說的、貼連結、放截圖
     await fold('許願清單')
@@ -44,7 +49,7 @@ try {
     await tap(page.locator('.hope summary', { hasText: '截圖' })); await page.locator('.hope img').first().waitFor(); await noOverflow('許願'); await shot('0許願')
     await tap(page.locator('.big').first())
     if (place === '日本') { await tap(btn('長輩多一位')); await tap(btn('小孩多一位')); await page.getByLabel('幾天').fill(String(days)); taps++ }
-    await tap(btn(place === '台灣' ? '海邊' : '城市美食'))
+    await tap(btn(place === '台灣' ? '海邊' : '美食小吃')); if (place === '日本') await tap(btn('溫泉放鬆'))
     if (!(await btn(`留下${place}`).count())) await tap(btn(/看全部/, false))
     await tap(btn(`留下${place}`))
     for (let i = 0; i < 4; i++) { await tap(page.locator('.people button').nth(i)); await tap(page.locator('.choose').locator('xpath=preceding-sibling::div[1]').getByRole('button').first()) }
@@ -66,18 +71,18 @@ try {
     await shot('6還沒排'); await tap(btn('看夕陽'))
     await done('6每日')
     await done('7出門前')
-    await page.getByText('可以出門了').waitFor()
+    await btn('可以出門了').waitFor(); await tap(btn('全部攤開')); await noOverflow('導圖'); await shot('8導圖'); await tap(btn('收起來'))
     await shot('8完成')
     console.log(`${place}：排好行程點 ${taps} 下`)
 
     // 改前面，後面要提醒；復原後回到可以出門
-    await fold('全部步驟'); await tap(page.locator('.map button').nth(2))
+    await tap(page.locator('.tree button', { hasText: '進度' })); await shot('9導圖'); await tap(page.locator('.map button').nth(2))
     await page.getByLabel('出發日', { exact: true }).fill('2027-05-01')
     await tap(btn('返回')); await page.getByText('重新確認').first().waitFor(); await shot('9重新確認')
     await tap(btn('改過什麼')); await tap(btn('復原上一步')); await shot('10紀錄'); await tap(btn('關閉'))
-    await page.getByText('可以出門了').waitFor()
+    await btn('可以出門了').waitFor()
     // 重新打開資料還在；家人看不到修改按鈕
-    await page.reload(); await page.getByText('可以出門了').waitFor()
+    await page.reload(); await btn('可以出門了').waitFor()
     // 家人：邀請、用他的手機看、回覆
     const tab = (t) => tap(page.locator('.tabs button', { hasText: t }))
     await tab('家人'); await tap(btn('開車').first()); await tap(btn('找景點').first()); await tap(btn('邀請').first()); await shot('11家人')
@@ -103,9 +108,10 @@ try {
     await page.getByText('平安到家').waitFor(); await tap(btn('分享給別人'))
     // 分享：先看別人看到什麼，再複製成自己的
     await shot('17分享'); await tap(btn('記住').first()); await tap(btn('看別人會看到什麼')); await noOverflow('分享頁'); await shot('18分享頁')
-    await tap(btn('複製成我的行程')); await page.getByText('參考「').waitFor(); await shot('19複製')
+    await tap(btn('用這個當我的行程')); await page.getByText('參考「').waitFor(); await shot('19複製')
     await tap(btn('返回')); await fold('記得的習慣'); await fold('還在模擬的'); await noOverflow('首頁'); await shot('20首頁')
-    await tap(page.locator('.fest button').nth(1)); await page.getByText('京都櫻花想省錢').waitFor(); await shot('21節慶')
+    await tap(btn('整理')); const many = await page.locator('.tile').count(); await tap(btn(/^拿掉/, false).first()); await shot('20整理'); await tap(btn('真的拿掉')); await page.waitForFunction((n) => document.querySelectorAll('.tile').length === n - 1, many)
+    await tap(page.locator('.fest button').nth(1)); await tap(btn('用這個開始規劃')); await page.getByText('京都櫻花想省錢').waitFor(); await shot('21節慶')
     console.log(`${place}：從排行程、出發到分享都走完`)
     await page.close()
   }

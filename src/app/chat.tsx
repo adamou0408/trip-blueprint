@@ -29,7 +29,6 @@ export function Chat({ trip }: { trip: Trip }) {
       {l.preview && <div class="ask-ok"><ul>{l.preview.summaries.map((s) => <li key={s}><Icon n="check" size={18} />{s}</li>)}</ul>
         {l.state === 'done' ? <p class="hint">已放進行程</p> : l.state === 'no' ? <p class="hint">沒有改</p> : <div class="row"><button class="primary" onClick={() => { if (confirmAi(l.preview!)) mark(i, 'done') }}><Icon n="check" />對，放進去</button><button onClick={() => mark(i, 'no')}>不要</button></div>}</div>}
     </div>)}<div ref={end} /></div>}
-    {!lines.length && <div class="ask">{['還缺什麼？', '花多少？', '改過什麼？'].map((q) => <button key={q} onClick={() => void send(q)}>{q}</button>)}</div>}
     <form class="add" onSubmit={(e) => { e.preventDefault(); void send(v) }}><input aria-label="跟 AI 說" maxLength={2000} value={v} placeholder="五天，兩大一小，想看海" onInput={(e) => set(e.currentTarget.value)} /><Mic label="用說的問 AI" onText={(x) => set((v + x).slice(0, 2000))} /><button aria-label="送出" disabled={busy}><Icon n="trip" /></button></form>
     <p class="fine">模擬的 AI，只認得幾種說法</p>
   </section>

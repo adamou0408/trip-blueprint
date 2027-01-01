@@ -1,3 +1,5 @@
+import { WISH_WORD } from '../core/words'
+import { festivalCard, festivalOf, festivalsAt } from '../core/festivals'
 import { useState } from 'preact/hooks'
 import { AGE_NAME, COST_NAME } from '../core/actions'
 import { countAges, type Candidate } from '../core/estimate'
@@ -5,12 +7,11 @@ import { PLACES, placeOf, type Place } from '../core/places'
 import type { budget } from '../core/status'
 import { checksFor, OPEN_STATIONS, prepChecks, templateOf } from '../core/template'
 import type { Age, CostKey, Day, DayKind, Item, StationId, Trip, Wish } from '../core/types'
-import { Icon, Scene } from './art'
+import { Icon, Scene, WishArt } from './art'
 import { act, query, toast } from './store'
 import { AddLine, Bar, Card, Checks, COST_COLOR, Fold, guess, mapsLink, span, Stepper, wan } from './ui'
 
 type P = { trip: Trip; edit: boolean }
-const WISH: [Wish, string, Place['scene']][] = [['city', '城市美食', 'city'], ['nature', '山和湖', 'peak'], ['sea', '海邊', 'sea']]
 const SAFE = { home: ['本國', 'ok'], grey: ['灰色警示', 'ok'], yellow: ['黃色警示', 'mid'], orange: ['橙色警示', 'bad'] } as const
 
 function Facts({ p }: { p: Place }) {
@@ -40,8 +41,8 @@ export function Pick({ trip, edit }: P) {
       {(['adult', 'elder', 'kid'] as Age[]).map((k) => <Stepper key={k} icon={k} label={AGE_NAME[k]} value={n[k]} min={k !== 'kid' && n.adult + n.elder === 1 && n[k] === 1 ? 1 : 0} max={20} onChange={set(k)} />)}
     </fieldset></Card>
     <Card title={`${trip.days} 天`} icon="daily"><input type="range" min={1} max={21} value={trip.days} disabled={!edit} aria-label="幾天" onChange={(e) => act('trip.setBasics', { days: +e.currentTarget.value })} /></Card>
-    <Card title="最想要" icon="sights"><div class="three pics">
-      {WISH.map(([w, t, s]) => <button key={w} disabled={!edit} aria-pressed={trip.wish === w} onClick={() => act('trip.setBasics', { wish: w })}><Scene kind={s} seed={w} /><span>{t}</span></button>)}
+    <Card title="最想要，可以選三個" icon="sights"><div class="three pics">
+      {(Object.keys(WISH_WORD) as Wish[]).map((w) => { const on = trip.wishes.includes(w); return <button key={w} disabled={!edit} aria-pressed={on} onClick={() => (!on && trip.wishes.length === 3 ? toast('最多選三個，先拿掉一個') : act('trip.setBasics', { wishes: on ? trip.wishes.filter((x) => x !== w) : [...trip.wishes, w] }))}><WishArt kind={w} /><span>{WISH_WORD[w]}</span></button> })}
     </div></Card>
     <Card title="比一比" icon="pick" cls="bare">
       <p class="hint">長條越短越確定，<Icon n="vote" size={16} /> 留下三個</p>
@@ -55,6 +56,7 @@ export function Pick({ trip, edit }: P) {
             <div class="in">
               {r ? <><p class="cost"><b>{span(r)}</b> 元，{trip.members.length} 人全部</p><Bar r={r} max={max} mark={trip.cap} /></> : <p class="cost">資料不足，先不估</p>}
               <Facts p={p} />
+              {festivalsAt([p.id]).length > 0 && <p class="fests"><Icon n="main" size={18} />{festivalsAt([p.id]).map((f) => `${festivalCard(f).month}${f.name}`).join('、')}</p>}
               <details><summary>為什麼</summary><p>{good.length > 0 && <span class="ok">{good.join('、')}。</span>}{warn.length > 0 && <span class="bad">{warn.join('、')}。</span>}</p><p>{[p.entryNote, p.easeNote, `警示：${p.safetyNote}`, p.season].filter(Boolean).join('。')}。</p></details>
             </div>
           </article>
@@ -92,8 +94,10 @@ export function Needs({ trip, edit }: P) {
 const TONES = ['var(--sea)', 'var(--coral)', 'var(--violet)', 'var(--leaf)', 'var(--blue)', 'var(--sun)']
 export function Route({ trip, edit }: P) {
   const save = (stops: { id?: string; place: string; name: string; nights: number }[]) => act('stops.set', { stops })
+  const fests = festivalsAt(trip.stops.map((s) => s.place))
   return <>
-    <Card title="出發日" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} /></Card>
+    <Card title="出發日" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} />
+      {edit && fests.length > 0 && <><p class="hint">{placeOf(trip.stops[0]!.place).name}的節慶，點了就排在那時候</p><div class="chips">{fests.map((f) => <button key={f.id} aria-pressed={festivalOf(trip)?.id === f.id} onClick={() => act('trip.setStart', { start: f.from })}>{f.name}<small>{festivalCard(f).dates}</small></button>)}</div></>}</Card>
     {trip.stops.length > 0 && <Card title={`${trip.days} 天，住 ${trip.stops.length} 個地方`} icon="stay">
       <div class="nights">{trip.stops.map((s, i) => <i key={s.id} style={{ flex: Math.max(s.nights, 0.4), background: TONES[i % 6] }}>{s.nights}</i>)}</div>
       {trip.stops.map((s, i) => (

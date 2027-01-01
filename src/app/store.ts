@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ActionError, confirm, createTrip, execute, upgrade, type Ctx, type Preview } from '../core/actions'
+import { ActionError, confirm, createTrip, execute, oldWish, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
-import { copyShared, type Shared } from '../core/share'
+import { copyShared, shareOf, type Shared } from '../core/share'
 import { dropShots, sweepShots } from './shots'
 import { ids, newSeed } from '../core/ids'
 import * as cloud from './cloud'
-import type { Role, StationId, Trip } from '../core/types'
+import type { Role, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
-interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
+interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 正在看哪個節慶，還沒開始規劃 */ festival: Festival | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
 function load(): State {
-  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, link: null, clock: null }
+  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, festival: null, link: null, clock: null }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits : [], current: d.current ?? null } : empty
+    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits.map((h: Habit) => (h.id === 'wish' ? { ...h, wishes: h.wishes ?? oldWish(h) } : h)) : [], current: d.current ?? null } : empty
   } catch { return empty }
 }
 let state = load()
@@ -81,11 +81,11 @@ export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
 export async function newTrip() {
   if (state.cloud && cloud.code()) {
-    try { const t = await cloud.create(); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null }); return recall() }
+    try { const t = await cloud.create(); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null }); recall(); return stamp() }
     catch (e) { return toast(e instanceof cloud.Refused ? e.message : '現在連不上，等一下再試') }
   }
   const t = createTrip({}, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null })
-  recall()
+  recall(); stamp()
 }
 const cur = () => state.trips.find((x) => x.id === state.current)!
 /** 帶入記得的習慣。 */
@@ -95,19 +95,29 @@ export async function startFestival(f: Festival) {
   const before = state.current
   await newTrip()
   if (state.current === before) return
+  blank = ''
+  set({ festival: null })
   act('trip.rename', { name: f.name })
   act('trip.setBasics', { days: f.days })
   act('place.choose', { place: f.place, reason: `想去${f.name}` })
+  // 節慶和地點、日期綁在一起，一次帶好
+  act('stops.set', { stops: [{ ...cur().stops[0]!, name: f.near[0]! }] })
   act('trip.setStart', { start: f.from })
   act('hope.add', { text: f.wish, level: 'must' })
 }
 export const lookOf = (t: Trip) => festivalOf(t)?.look
-export function openExample(id: string, until: StationId = 'daily') {
-  set({ role: 'planner', as: null, current: null })
-  const t = playExample(id, ctx(), until)
-  set({ trips: [...state.trips, t], current: t.id })
+/** 看範例只是看看，和打開別人的分享一樣，按了複製才會存。 */
+export const openExample = (id: string) => { sharedToken = ''; openShared({ ...shareOf(playExample(id, ctx(), 'daily'), true), id: `example-${id}` }) }
+export const openFestival = (festival: Festival | null) => set({ festival })
+/** 剛開的空白旅行，什麼都沒改就離開，不留下來佔位子。 */
+let blank = ''
+const stamp = () => { const t = cur(); blank = `${t.id}@${t.version}` }
+function sweep() {
+  const t = state.trips.find((x) => `${x.id}@${x.version}` === blank)
+  blank = ''
+  if (t) { set({ trips: state.trips.filter((x) => x !== t), current: null }); void cloud.remove(t.id).catch(() => {}) }
 }
-export const openTrip = (id: string | null) => { set({ current: id, ...seat(id) }); if (id) cloud.pull(id) }
+export const openTrip = (id: string | null) => { sweep(); set({ current: id, ...seat(id) }); if (id) cloud.pull(id) }
 /** 模擬用家人的手機看；null 回到規劃者。 */
 export const setAs = (id: string | null) => set({ as: id, role: id ? 'companion' : 'planner' })
 export const keepHabit = (h: Habit) => set({ habits: [...state.habits.filter((x) => x.id !== h.id), h] })

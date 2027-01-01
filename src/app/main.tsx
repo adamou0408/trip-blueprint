@@ -2,7 +2,7 @@ import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { blockers, lastUndoable } from '../core/actions'
 import { EXAMPLES } from '../core/examples'
-import { festivalOf, FESTIVALS } from '../core/festivals'
+import { festivalCard, festivalOf, FESTIVALS } from '../core/festivals'
 import { placeOf } from '../core/places'
 import type { statusOf } from '../core/status'
 import { OPEN_STATIONS, templateOf } from '../core/template'
@@ -10,13 +10,14 @@ import type { StationId, Trip } from '../core/types'
 import { SIMULATED } from '../core/words'
 import { Icon, Scene } from './art'
 import { Family, People } from './family'
+import { Guide } from './guide'
 import { Hopes } from './hopes'
 import { Road } from './road'
-import { Habits, SendLink, Share, SharedPage } from './share'
+import { FestivalPage, Habits, SendLink, Share, SharedPage, TripCard, Where } from './share'
 import { Book, Daily, Gate, Needs, Pick, Ready, Route, Sights } from './stations'
 import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
-import { act, deleteTrip, exportTrip, lookOf, newTrip, openExample, openTrip, query, setAs, startFestival, useStore } from './store'
+import { act, deleteTrip, exportTrip, lookOf, newTrip, openExample, openFestival, openTrip, query, setAs, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
 
@@ -45,7 +46,7 @@ function RouteMap({ trip, next, go }: { trip: Trip; next?: StationId; go: (s: St
 const TABS = [['plan', 'route', '規劃'], ['road', 'trip', '旅途'], ['people', 'needs', '家人'], ['share', 'review', '分享']] as const
 type Tab = (typeof TABS)[number][0]
 /** 每個分頁只有一件主要的事，其他收起來。 */
-function TripHome({ trip, go, edit, tab, setTab }: { trip: Trip; go: (s: StationId) => void; edit: boolean; tab: Tab; setTab: (t: Tab) => void }) {
+function TripHome({ trip, go, edit, tab, setTab, log }: { log: () => void; trip: Trip; go: (s: StationId) => void; edit: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const s = query<Status>(trip, 'trip.status')
   const [del, setDel] = useState(false)
   const jump = (id: StationId) => (id === 'trip' ? setTab('road') : id === 'review' ? setTab('share') : go(id))
@@ -57,9 +58,9 @@ function TripHome({ trip, go, edit, tab, setTab }: { trip: Trip; go: (s: Station
       {s.next ? <button class="primary wide big" onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : ''}{s.next.name}<Icon n="next" /></button> : <button class="primary wide big" onClick={() => setTab('road')}><Icon n="check" size={28} />可以出門了<Icon n="next" /></button>}
       {fest && <p class="tip"><Icon n="coin" size={20} />{fest.name}想省錢：{fest.cheap}{!fest.fixed && '。日期是估計'}</p>}
       {trip.from?.length ? <p class="tip"><Icon n="heart" size={20} />參考「{trip.from.at(-1)!.name}」</p> : null}
+      <Guide trip={trip} go={jump} people={() => setTab('people')} log={log} map={<RouteMap trip={trip} next={s.next?.id} go={jump} />} />
       <Chat trip={trip} />
       <Hopes trip={trip} edit={edit} />
-      <Fold title={`全部步驟 ${s.done}/${s.total}`} icon="route"><RouteMap trip={trip} next={s.next?.id} go={jump} /></Fold>
       {edit && <Fold title="更多" icon="other"><div class="tools foot"><button onClick={() => exportTrip(trip)}><Icon n="down" />匯出</button>{del ? <><button class="danger" onClick={() => void deleteTrip(trip.id)}>真的刪除</button><button onClick={() => setDel(false)}>留著</button></> : <button onClick={() => setDel(true)}><Icon n="trash" />刪除</button>}</div></Fold>}
     </>}
     {tab === 'road' && <Road trip={trip} edit={edit} share={() => setTab('share')} />}
@@ -99,14 +100,17 @@ function History({ trip, close, edit }: { trip: Trip; close: () => void; edit: b
 }
 function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
   const [pass, setPass] = useState(code())
+  const [tidy, setTidy] = useState(false)
+  const [sure, setSure] = useState('')
   const fakes = SIMULATED.filter((x) => !(x.local && cloud && pass))
   return <>
     <header class="welcome"><Scene kind="sea" seed="home" /><h1>旅行藍圖</h1><p>第一次去，也能放心出門</p></header>
     <button class="primary wide big" onClick={() => void newTrip()}><Icon n="plus" size={28} />開始一趟旅行</button>
     {cloud && <label class="field pass"><Icon n="cloud" /><input type="password" autocomplete="off" aria-label="測試通行碼" placeholder="測試通行碼，存到雲端用" value={pass} onInput={(e) => { setPass(e.currentTarget.value); setCode(e.currentTarget.value.trim()) }} /></label>}
-    <h2>跟著節慶去</h2><div class="fest">{FESTIVALS.map((f) => <button key={f.id} onClick={() => void startFestival(f)}><Scene kind={placeOf(f.place).scene} seed={f.id} look={f.look} /><b>{f.name}</b><small>{f.fixed ? '' : '約 '}{+f.from.slice(5, 7)}/{+f.from.slice(8)} 起，{f.days} 天</small></button>)}</div>
-    {trips.length > 0 && <><h2>我的旅行</h2><div class="tiles">{trips.map((t) => <button key={t.id} onClick={() => openTrip(t.id)}><Scene kind={sceneOf(t)} seed={t.id} look={lookOf(t)} /><b>{t.name}</b><small>{t.days} 天，{t.members.length} 人</small></button>)}</div></>}
-    <h2>看範例</h2><div class="tiles">{EXAMPLES.map((e) => <button key={e.id} onClick={() => openExample(e.id)}><Scene kind={placeOf(e.stops[Math.floor((e.stops.length - 1) / 2)]![0]).scene} seed={e.id} /><b>{e.name}</b><small>{e.party.reduce((a, b) => a + b, 0)} 人，虛構</small></button>)}</div>
+    {trips.length > 0 && <><h2 class="row">我的旅行<button class="text" aria-pressed={tidy} onClick={() => setTidy(!tidy)}>{tidy ? '好了' : '整理'}</button></h2><div class="tiles">{trips.map((t) => <div key={t.id} class="tile"><button onClick={() => openTrip(t.id)}><Scene kind={sceneOf(t)} seed={t.id} look={lookOf(t)} /><b>{t.name}</b><small>{t.days} 天，{t.members.length} 人{t.example && '，範例'}</small></button>
+      {tidy && (sure === t.id ? <button class="danger" onClick={() => void deleteTrip(t.id)}>真的拿掉</button> : <button aria-label={`拿掉${t.name}`} onClick={() => setSure(t.id)}><Icon n="trash" />拿掉</button>)}</div>)}</div></>}
+    <h2>跟著節慶去</h2><div class="fest">{FESTIVALS.map((f) => { const c = festivalCard(f); return <button key={f.id} onClick={() => openFestival(f)}><Scene kind={placeOf(f.place).scene} seed={f.id} look={f.look} /><Where abroad={c.abroad} where={c.where} /><b>{f.name}</b><small>{c.month}，{f.days} 天</small></button> })}</div>
+    <h2>看別人怎麼玩</h2><div class="refs">{EXAMPLES.map((e) => <TripCard key={e.id} example x={{ id: e.id, name: e.name, groups: e.groups, party: { adult: e.party[0]!, elder: e.party[1]!, kid: e.party[2]! }, stops: e.stops.map(([place, name, nights]) => ({ place, name, nights })), plan: e.days, spots: e.spots.map((s) => ({ ...s, type: 'sight' as const, note: '' })) }} onClick={() => openExample(e.id)} />)}</div>
     <Habits />
     <Fold title={`還在模擬的 ${fakes.length} 樣`} icon="hint"><ul class="fakes">{fakes.map((x) => <li key={x.what}><b>{x.what}</b><span>{x.now}</span><small>之後：{x.real}</small></li>)}</ul></Fold>
   </>
@@ -123,15 +127,15 @@ function App() {
   const guest = !!me && !!trip && who(trip.id) === me.id
   useEffect(() => { setAt(null); setTab('plan') }, [s.current])
   const first = useRef(true)
-  useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); document.querySelector<HTMLElement>('h1[tabindex]')?.focus({ preventScroll: true }) }, [at, s.current, s.as, !s.shared])
-  if (s.shared) return <><main><SharedPage x={s.shared} /></main><p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p></>
+  useEffect(() => { if (first.current) { first.current = false; return } scrollTo(0, 0); document.querySelector<HTMLElement>('h1[tabindex]')?.focus({ preventScroll: true }) }, [at, s.current, s.as, !s.shared, !s.festival])
+  if (s.shared || (s.festival && !trip)) return <><main>{s.shared ? <SharedPage x={s.shared} /> : <FestivalPage f={s.festival!} />}</main><p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p></>
   return <>
     {trip && <div class="top"><button aria-label="返回" onClick={() => (guest ? openTrip(null) : me ? setAs(null) : at ? setAt(null) : tab !== 'plan' ? setTab('plan') : openTrip(null))}><Icon n="back" /></button>
       {guest ? <b>{me.name}</b> : me ? <button class="whose" onClick={() => setAs(null)}><Icon n="phone" />{me.name}的手機（模擬），關掉</button> : <b>{at || tab !== 'plan' ? trip.name : ''}</b>}
       {!me && <button aria-label="改過什麼" onClick={() => setLog(true)}><Icon n="log" /></button>}</div>}
     {s.waiting > 0 && <p class="warn" role="status"><Icon n="cloud" />{s.waiting} 個修改還沒傳上去，連上網會自動傳</p>}
     {s.unsaved && <p class="warn" role="alert"><Icon n="alert" />手機空間不足，剛才的修改沒有存到。先匯出行程。</p>}
-    <main>{!trip ? <Home trips={s.trips} cloud={s.cloud} /> : me ? <Family key={me.id} trip={trip} me={me} /> : at ? <StationView key={at} trip={trip} id={at} edit={edit} go={setAt} /> : <TripHome key={trip.id} trip={trip} go={setAt} edit={edit} tab={tab} setTab={setTab} />}</main>
+    <main>{!trip ? <Home trips={s.trips} cloud={s.cloud} /> : me ? <Family key={me.id} trip={trip} me={me} /> : at ? <StationView key={at} trip={trip} id={at} edit={edit} go={setAt} /> : <TripHome key={trip.id} trip={trip} go={setAt} edit={edit} tab={tab} setTab={setTab} log={() => setLog(true)} />}</main>
     {s.link && <SendLink {...s.link} />}
     {log && trip && <History trip={trip} edit={edit} close={() => setLog(false)} />}
     <p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p>
