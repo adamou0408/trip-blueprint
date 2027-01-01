@@ -72,7 +72,7 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   if (basics.adult === undefined) { const me = /我/.test(t) ? 1 : 0, mate = /老婆|老公|太太|先生|男友|女友|另一半/.test(t) ? 1 : 0; if (mate) basics.adult = 1 + mate; else if (me && /帶|陪/.test(t)) basics.adult = 1 }
   if (!Object.keys(basics).length) { const m = t.match(new RegExp(`${N}\\s*個?人`)); if (m) basics.adult = num(m[1]!) }
   // 已經說了幾大幾小，後面提到爸爸多半是在說他怎麼了；有「帶、和」才是多一個人
-  const plus = basics.adult === undefined || /(?:帶|陪|和|跟|加上?|還有)[^，。\d]{0,3}(?:爸|媽|爺|奶|阿公|阿嬤|外公|外婆|公婆)/.test(t)
+  const plus = (basics.adult === undefined && !/暈車|午睡|走不久|走不動|膝蓋|吃素|怕曬|過敏/.test(t)) || /(?:帶|陪|和|跟|加上?|還有)[^，。\d]{0,3}(?:爸|媽|爺|奶|阿公|阿嬤|外公|外婆|公婆)/.test(t)
   if (basics.elder === undefined && plus) { const e = /爸媽|爺爺奶奶|外公外婆|阿公阿嬤|公婆/.test(t) ? 2 : [/爸爸|我爸/, /媽媽|我媽/, /爺爺|阿公|外公/, /奶奶|阿嬤|外婆/].filter((r) => r.test(t)).length; if (e) basics.elder = e }
   const mouths = t.match(new RegExp(`一家\\s*${N}\\s*口`))
   if (mouths && basics.kid === undefined) notes.push(`一家${mouths[1]}口裡，有幾個小孩、幾個長輩？`)
