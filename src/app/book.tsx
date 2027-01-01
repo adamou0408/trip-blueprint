@@ -7,7 +7,7 @@ import { Icon } from './art'
 import { BestOne } from './best'
 import { DriveAsk, rideIcon } from './rides'
 import { useDraft } from './draft'
-import { act, askAi, toast, useStore } from './store'
+import { act, brainOf, fillAi, isReal, toast, useStore } from './store'
 import { AddLine, wan } from './ui'
 
 const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
@@ -38,7 +38,7 @@ function One({ trip, s, edit, next }: { trip: Trip; s: Slot; edit: boolean; next
   if (got && ok && !more) return <Chosen trip={trip} s={s} o={got} edit={edit} news={!!d?.options.length && got.price === null} others={got.state === 'picked' && (rows.length > 0 || edit) ? () => setMore(true) : undefined} done={next} />
   const ground = isGround(s), board = offerBoard(trip, s, rows.map((r) => ({ ...r, id: r.key })))
   const take = (id: string) => { const r = rows.find((x) => x.key === id); if (r) r.choose(); else if (act('offer.add', wayOffer(s, id, board))) setMore(false) }
-  const can = edit && !rows.length && fillDrafts(trip).some((x) => x.field === `offer:${s.id}`)
+  const brain = brainOf(trip), real = isReal(brain), can = edit && !rows.length && (real ? !!trip.start : fillDrafts(trip).some((x) => x.field === `offer:${s.id}`))
   return <div class="body">
     {(s.a === '目的地' || s.b === '目的地') && <p class="hint">先到「去哪裡」寫哪個城市，才查得準</p>}
     {live.some((r) => r.sim) && <p class="demo">示範的選項，不是真的查到的</p>}
@@ -46,7 +46,7 @@ function One({ trip, s, edit, next }: { trip: Trip; s: Slot; edit: boolean; next
     {ground && edit && <DriveAsk trip={trip} />}
     {(ground || rows.length > 0) && <BestOne title={s.name} board={board} icon={(id) => (ground ? rideIcon(rows.find((r) => r.key === id)?.ride ?? id) : s.kind === 'stay' ? 'stay' : 'plane')} accept={edit ? () => take(board.pick) : undefined} choose={edit ? (o) => { if (rows.find((r) => r.key === o.id)?.old) toast('日期改過，要重查'); else take(o.id) } : undefined}
       extra={(o) => { const drop = rows.find((r) => r.key === o.id)?.drop; return edit && drop && <button class="text" aria-label={`拿掉${o.name}`} onClick={drop}><Icon n="trash" size={18} /></button> }} />}
-    {can && <button class="primary wide" onClick={() => askAi(trip)}><Icon n="chat" />AI 幫我找選項</button>}
+    {can && <button class="primary wide" disabled={!!brain?.running} onClick={() => void fillAi(trip, `offer:${s.id}`)}><Icon n="chat" />{brain?.running ? 'Claude 正在查' : real ? 'Claude 上網找選項' : 'AI 幫我找選項'}</button>}
     <p class="hint outs">自己找：{links.map((l) => <a key={l.name} href={l.url} target="_blank" rel="noreferrer">{l.name}<Icon n="link" size={16} /></a>)}</p>
     {edit && <AddLine label={`我找到的${s.kind === 'stay' ? '住宿' : '班次'}`} draft={`offer-${s.id}`} placeholder={s.kind === 'stay' ? '住宿名字，例如海邊民宿' : '例如：早上的直飛'} onAdd={(title) => { const r = act('offer.add', { slot: s.id, title }); return r }} />}
     {more && <button class="text" onClick={() => setMore(false)}>不換了</button>}

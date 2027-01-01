@@ -18,4 +18,6 @@ npm run try
 
 正式接上伺服器：先用 `server/setup.sql` 開資料庫和帳號，再 `npm run build`，設定 `DATABASE_URL` 和 `TEST_CODE` 後 `npm start`。Render 的設定在 `render.yaml`。
 
+接上真的 Claude：伺服器設定環境變數 `TRIP_CLAUDE_KEY`（Claude API 金鑰），重新啟動。沒有設定就是模擬的 AI，其他都一樣。用量記在 `ai_usage`，每月 200 美元、每人每天 5 美元，到了就換回模擬的。
+
 各國資料是 2027-01-01 的草稿，尚未確認，出發前請查官方網站。

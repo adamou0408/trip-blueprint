@@ -1,3 +1,5 @@
+import { ai } from './ai'
+import type { Claude } from './brain'
 import { serve } from './mcp'
 import { mine, people, personOf, tripsOf } from './people'
 import { ids } from '../src/core/ids'
@@ -7,7 +9,7 @@ import type { Call, LogEntry, Role, Trip, Via } from '../src/core/types'
 /** 存檔只用到這幾個方法，實作在 pg.ts。 */
 export interface Stmt { bind(...v: unknown[]): Stmt; first<T>(): Promise<T | null>; all<T>(): Promise<{ results: T[] }> }
 export interface Db { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> }
-export interface Env { DB: Db; TEST_CODE?: string }
+export interface Env { DB: Db; TEST_CODE?: string; /** 真的 Claude；沒有金鑰就沒有這一項，照舊用模擬的 */ AI?: Claude }
 
 export const MAX_BODY = 64 * 1024
 const STATUS = { unknown: 404, forbidden: 403, invalid: 400, confirm: 409, stale: 409, blocked: 422 } as const
@@ -118,6 +120,15 @@ async function aiKey(req: Request, env: Env, id: string) {
   await env.DB.batch([drop, env.DB.prepare("INSERT INTO access (token_hash, trip_id, actor_id, name, role, created_at, via) VALUES (?, ?, ?, ?, ?, ?, 'ai')").bind(await sha(token), id, actor.id, name, actor.role, new Date().toISOString())])
   return json({ token }, 201)
 }
+/** AI 執行一個功能：權限照鑰匙的主人，別人同時改就用最新的再試。 */
+async function asAi(req: Request, env: Env, id: string, key: Via, name: string, input: unknown) {
+  for (let tries = 0; ; tries++) {
+    const { actor, trip } = await enter(req, env, id, key)
+    const r = execute(trip, name, input, { ...ctx(actor), via: 'ai' })
+    if (r.trip.version === trip.version || await save(env, trip, r.trip)) return r.result
+    if (tries >= 3) throw busy()
+  }
+}
 /** AI 從這裡進來（MCP）。鑰匙只認一趟；查詢和填草稿都用同一套功能，其他叫不動。 */
 async function mcp(req: Request, env: Env) {
   // 網頁不該連進來，帶 Origin 的一律不收，擋掉惡意網站借用這台電腦的位址
@@ -134,15 +145,7 @@ async function mcp(req: Request, env: Env) {
     if (all.length !== 1) throw new ActionError('invalid', all.length ? '有好幾趟旅行，先用 list_trips 看，再用 trip 指定一趟' : '還沒有旅行，請先在旅行藍圖開一趟')
     return all[0]!.id
   }
-  return serve(req, async (name, input, tripId) => {
-    const id = await which(tripId)
-    for (let tries = 0; ; tries++) {
-      const { actor, trip } = await enter(req, env, id, 'ai')
-      const r = execute(trip, name, input, { ...ctx(actor), via: 'ai' })
-      if (r.trip.version === trip.version || await save(env, trip, r.trip)) return r.result
-      if (tries >= 3) throw busy()
-    }
-  }, me ? async () => (await tripsOf(env, me)).map(({ actor: _a, ...t }) => t) : undefined)
+  return serve(req, async (name, input, tripId) => asAi(req, env, await which(tripId), 'ai', name, input), me ? async () => (await tripsOf(env, me)).map(({ actor: _a, ...t }) => t) : undefined)
 }
 /** 分享：做連結、看被複製幾次、全部收回。權限和內容都由「做出分享版」決定。 */
 async function shares(req: Request, env: Env, id: string) {
@@ -177,14 +180,15 @@ async function remove(req: Request, env: Env, id: string) {
 export async function handle(req: Request, env: Env): Promise<Response> {
   const path = new URL(req.url).pathname
   try {
-    if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
+    if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE, ai: !!env.AI })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
     if (path === '/api/shared' && (req.method === 'GET' || req.method === 'POST')) return await shared(req, env)
-    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key|mine)$/)
+    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key|mine|ai|chat|fill)$/)
     if (s?.[2] === 'invites' && req.method === 'POST') return await invite(req, env, s[1]!)
     if (s?.[2] === 'shares' && ['GET', 'POST', 'DELETE'].includes(req.method)) return await shares(req, env, s[1]!)
     if (s?.[2] === 'ai-key' && ['POST', 'DELETE'].includes(req.method)) return await aiKey(req, env, s[1]!)
     if (s?.[2] === 'mine' && ['POST', 'DELETE'].includes(req.method)) return await mine(req, env, s[1]!)
+    if (s && ((s[2] === 'ai' && req.method === 'GET') || ((s[2] === 'chat' || s[2] === 'fill') && req.method === 'POST'))) return await ai(req, env, s[1]!, s[2], ctx, (name, input) => asAi(req, env, s[1]!, 'screen', name, input))
     if (path.startsWith('/api/me/')) return await people(req, env, path.slice(8))
     if (path === '/api/mcp') return await mcp(req, env)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
