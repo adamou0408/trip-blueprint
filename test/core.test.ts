@@ -1,6 +1,7 @@
 import { rideBoard } from '../src/core/ride'
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
+import { boardError, type Board } from '../src/core/best'
 import { linksOf, noCodes, readReceipt, slotsOf } from '../src/core/book'
 import { findCity } from '../src/core/cities'
 import { alertOf, CARE, CARE_CAT, CARES, hoursApart, look, unknownOf } from '../src/core/cares'
@@ -531,5 +532,61 @@ describe('交通和住宿：一段一段比，去外面訂，再記回來', () =
     expect(noCodes('BR198 早上 9:30')).toBe('BR198 早上 9:30')
     for (const x of ['訂位代號 X7K2PQ', '確認碼：ABCDEF', '訂單 8823910457', '護照 312345678']) expect(noCodes(x)).toContain('（不存）')
     expect(JSON.stringify(shareOf(pick(t, home!.id, 7777, { title: '晚班' }), true))).not.toContain('晚班')
+  })
+})
+
+describe('去哪裡：全部看過，只推薦一個', () => {
+  const board = (x: Partial<Trip>, places?: string[]) => execute({ ...createTrip({}, P), ...x }, 'places.best', places ? { places } : {}, P).result as Board
+  it('每個地方都看過，都說得出原因；不推薦橙色警示、飛太久的', () => {
+    for (const days of [3, 5, 9]) for (const wishes of [[], ['sea'], ['snow', 'spa']] as Wish[][]) for (const maxHours of [null, 4]) {
+      const b = board({ days, wishes, maxHours }); expect(boardError(b, PLACES.map((p) => [p.id, p.name]))).toBeNull()
+      expect(b.options.every((o) => o.why)).toBe(true); if (b.pick) expect(placeOf(b.pick).safety).not.toBe('orange')
+    }
+    expect(board({ wishes: ['snow'], month: 7 }).pick).toBe('')
+  })
+  it('只在留著比的裡面推薦；沒選月份要說還沒算進去', () => {
+    const b = board({ days: 6, wishes: ['snow'] }, ['japan', 'switzerland']); expect(b.pick).toBe('japan'); expect(b.options).toHaveLength(2); expect(b.unknown.join()).toContain('天氣')
+    expect(b.options[1]!.why).not.toBe('')
+  })
+})
+
+describe('多站：人在哪裡就排哪裡', () => {
+  const multi = (spots: [string, string?][], nights: [string, string, number][] = [['italy', '羅馬', 3], ['italy', '佛羅倫斯', 2], ['other', '巴黎', 2]]) => {
+    let t = run(createTrip({}, P), 'stops.set', { stops: nights.map(([place, name, nights]) => ({ place, name, nights })) })
+    for (const [name, near] of spots) t = run(t, 'spot.add', { name, kind: 'must', ...(near ? { near } : {}) })
+    return t
+  }
+  const review = (t: Trip) => execute(t, 'plan.review', {}, P).result as { list: { kind: string; text: string; fix?: unknown }[]; gaps: string[] }
+  it('換站那天排移動，景點只排在那一站，全部排進去', () => {
+    const t = run(multi([['鐵塔', '巴黎'], ['競技場', '羅馬'], ['噴泉', '羅馬'], ['廣場', '羅馬'], ['聖母院', '佛羅倫斯']]), 'plan.scaffold')
+    const day = (n: string) => t.plan.findIndex((d) => d.items.some((i) => i.title === n))
+    expect(t.plan).toHaveLength(8); expect(t.plan[3]).toMatchObject({ kind: 'move', title: '到佛羅倫斯' }); expect(t.plan[5]!.title).toBe('到巴黎')
+    for (const n of ['競技場', '噴泉', '廣場']) expect([1, 2]).toContain(day(n))
+    expect(day('聖母院')).toBe(4); expect(day('鐵塔')).toBe(6)
+    expect(review(t).list.filter((f) => ['town', 'go'].includes(f.kind))).toEqual([])
+  })
+  it('排錯城市、忘了移動，會說出來並給改法；看不出在哪一站的不猜', () => {
+    let t = run(multi([['鐵塔', '巴黎'], ['神祕的店']]), 'plan.scaffold')
+    expect(t.plan.some((d) => d.title.includes('神祕'))).toBe(false)
+    t = run(t, 'item.add', { day: t.plan[1]!.id, time: '16:00', title: '鐵塔' })
+    const town = review(t).list.find((f) => f.kind === 'town')!; expect(town.text).toContain('羅馬'); expect(town.fix).toBeTruthy()
+    t = run(t, 'plan.fill', { days: t.plan.map((d, n) => (n === 3 ? { kind: 'easy', title: '散步', items: [] } : { kind: d.kind, title: d.title, items: [] })) })
+    expect(review(t).list.find((f) => f.kind === 'go')?.text).toContain('佛羅倫斯')
+  })
+  it('雨天備案和搬過去的那天，都在同一站；很遠的不猜要坐多久', () => {
+    let t = multi([['競技場', '羅馬'], ['鐵塔', '巴黎'], ['地下墓穴', '巴黎']]); t = run(t, 'spot.update', { id: t.spots[2]!.id, rain: true }); t = run(t, 'plan.scaffold')
+    const list = (execute(t, 'plan.review', {}, P).result as { list: { kind: string; day: number }[] }).list
+    expect(list.filter((f) => f.kind === 'rain' && f.day < 5)).toEqual([])
+    expect(t.plan[5]!.note).toContain('還沒查'); expect(t.plan[5]!.items.map((i) => i.title)).toEqual(['早餐、退房', '前往巴黎', '今晚決定明天'])
+  })
+  it('採用幾個就排進幾個；沒資料的國家照樣加，花費不估', () => {
+    let t = run(run(createTrip({}, P), 'trip.setBasics', { days: 5 }), 'place.choose', { place: 'taiwan' })
+    for (const name of ['甲', '乙', '丙', '丁']) t = run(t, 'spot.add', { name, kind: 'must' })
+    t = run(t, 'plan.scaffold'); for (const name of ['甲', '乙', '丙', '丁']) expect(t.plan.some((d) => d.items.some((i) => i.title === name))).toBe(true)
+    expect((execute(multi([]), 'trip.overview', {}, P).result as Node[]).find((n) => n.id === 'cost')!.value).toContain('不估')
+  })
+  it('旅行跟著地方和天數取名，改過就不動', () => {
+    let t = multi([]); expect(t.name).toBe('羅馬、佛羅倫斯等 3 站 8 天')
+    t = run(run(t, 'trip.rename', { name: '蜜月' }), 'trip.setBasics', { days: 9 }); expect(t.name).toBe('蜜月')
   })
 })

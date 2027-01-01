@@ -29,7 +29,7 @@ try {
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const wish = async (t) => { await page.getByLabel('許願或參考').fill(t); await btn('放進清單').click() }
   await page.goto('http://localhost:4182/')
-  await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
+  await page.getByText('有測試通行碼').click(); await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
   await page.getByText('測試中，還沒開放').waitFor(); if (await row()) fail('通行碼錯了還能建立')
   await page.getByLabel('測試通行碼').fill('測試'); await btn('開始一趟旅行').click()
   await page.locator('.fold > summary', { hasText: '許願清單' }).click()
@@ -63,7 +63,8 @@ try {
   await page.evaluate(() => 0); await tab('規劃')
   const base = await row(); const plan = [{ id: 'd1', kind: 'main', title: '看海', note: '', cost: {}, items: [] }]
   await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...base, version: undefined, plan, stops: [{ id: 's', place: 'taiwan', name: '花蓮', nights: 6 }] })])
-  await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
+  // 在重新打開的那一刻才改，不會被還開著的頁面蓋回去
+  await page.addInitScript(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
   await page.reload(); await tab('分享'); await btn('傳連結給別人').click(); const pub = await link()
   const other = await phone(pub); await other.locator('.tour ol').getByText('花蓮', { exact: true }).waitFor(); await other.getByRole('button', { name: '用這個當我的行程' }).click(); await other.getByText('參考「').waitFor()
   await page.reload(); await tab('分享'); await page.getByText('個人拿去用了').waitFor(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/分享頁真.png` })

@@ -11,7 +11,7 @@ const errors = []
 let taps = 0
 try {
   for (const [place, days] of [['台灣', 3], ['日本', 6]].filter(([p]) => !only || p === only)) {
-    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW', hasTouch: true })).newPage()
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW', hasTouch: true, isMobile: true })).newPage()
     page.setDefaultTimeout(5000)
     // 假的語音服務，只測按鈕和填字
     await page.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: '一定要看夕陽' }]] }); this.onend?.() }, 50) } stop() {} } })
@@ -25,7 +25,9 @@ try {
     // 規劃途中不該有要打勾的東西；出門前才勾
     const gate = async (at) => { const c = page.locator('.card:not(.fold) [role=checkbox][aria-checked=false]'); if (at !== '7出門前' && await c.count()) errors.push(`${at}還在規劃就要打勾`); while (await c.count()) await tap(c.first()) }
     const fold = (t) => tap(page.locator('.fold > summary', { hasText: t }))
-    const done = async (at) => { await gate(at); await noOverflow(at); await shot(at); await tap(btn('這一步好了')) }
+    // 每一步先看到 AI 填好的，採用就好
+    const take = async () => { const b = btn(/^採用這/, false); await page.waitForTimeout(150); if (await b.count()) await tap(b.first()) }
+    const done = async (at) => { await take(); await gate(at); await noOverflow(at); await shot(at); await tap(btn('這一步好了').or(btn('好了，下一步')).or(btn('好了，回首頁')).first()) }
 
     await page.goto(`http://localhost:${port}/`)
     await shot('0首頁')
@@ -61,28 +63,28 @@ try {
     await tap(page.locator('.big').first())
     if (place === '日本') { await tap(btn('長輩多一位')); await tap(btn('小孩多一位')); await page.getByLabel('幾天').fill(String(days)); taps++ }
     await tap(btn(place === '台灣' ? '海邊' : '美食小吃')); if (place === '日本') await tap(btn('溫泉放鬆'))
-    const see = (p) => tap(btn(`看${p}`)), keep = (p) => tap(btn(`留著比${p}`))
-    if (place === '台灣') { await shot('1挑國家'); await noOverflow('挑國家'); await see(place); await tap(btn(`就去${place}`)) }
+    const see = async (p) => { if (!await page.locator('.mypick[open]').count()) await tap(page.locator('.mypick > summary')); await tap(btn(`看${p}`)) }, keep = (p) => tap(btn(`留著比${p}`))
+    if (place === '台灣') { await shot('1挑國家'); await noOverflow('挑國家'); await page.getByText('推薦你們去').waitFor(); await tap(btn(`就去${place}`)) }
     else {
       // 滑雪沒有泰國，也要看月份
       await tap(btn('溫泉放鬆')); await tap(btn('美食小吃')); await tap(btn('看雪滑雪')); await page.getByText('要看月份').waitFor()
-      if (!(await page.locator('.cares', { hasText: '這次不適合' }).locator('[aria-label=看泰國]').count())) errors.push('選滑雪，泰國還在')
+      if (!(await page.locator('.unfit').locator('[aria-label=看泰國]').count())) errors.push('選滑雪，泰國還在')
       await tap(btn('7 月')); await shot('1篩選'); await tap(btn('7 月')); await tap(btn('看雪滑雪')); await tap(btn('美食小吃')); await tap(btn('溫泉放鬆'))
-      await btn('點地圖選一個地方').waitFor(); await see(place); await keep(place); await see('韓國'); await keep('韓國'); await noOverflow('挑國家'); await shot('1挑國家')
+      await see(place); await keep(place); await see('韓國'); await keep('韓國'); await noOverflow('挑國家'); await shot('1挑國家')
       await tap(btn('比一比（2 個）')); await page.locator('.when button').nth(1).click(); await page.locator('.versus td button', { hasText: '度' }).first().click(); await page.locator('.why a').waitFor(); if (await page.locator('.versus').evaluate((e) => e.scrollWidth > e.clientWidth)) errors.push('比一比太寬'); await page.locator('.when button').nth(1).click(); await tap(btn('問問家人')); await tap(page.locator('.ask .people button').first()); await tap(btn(`投${place}`)); await page.screenshot({ path: `${shots || '/tmp'}/${place}-1比一比.png` })
       await tap(page.locator('.compare').getByRole('button', { name: `就去${place}` }))
     }
     await page.getByLabel('出發日', { exact: true }).fill('2027-04-02'); taps++
     if (place === '日本') {
       const add = async (x) => { await page.getByRole('textbox', { name: '加一站' }).fill(x); await tap(btn('加一站')) }
-      await add('京都'); await add('溫哥華'); await page.getByText('是哪一個').waitFor(); await tap(btn('先不加')); await add('大阪')
+      await add('火星城'); await btn('其他國家').waitFor(); await tap(btn('先不加')); await add('京都'); await add('溫哥華'); await page.getByText('是哪一個').waitFor(); await tap(btn('先不加')); await add('大阪')
       if (await page.locator('.routecard li').count() !== 2) errors.push('路線不是兩站')
     }
     await page.getByRole('spinbutton').fill('200000'); await page.getByRole('spinbutton').blur(); taps++
     await noOverflow('路線'); await shot('2路線'); await tap(btn('下一步'))
     await page.getByText('每個人需要什麼').waitFor()
     await shot('2需求前')
-    await tap(btn('大人 1走不久'))
+    await tap(page.locator('.needs .who').first()); await tap(btn('大人 1走不久'))
     await done('3需求')
     // 一段一段：AI 找選項、選一個、去訂、貼確認信
     // 不跨國的直接推薦一種走法；跨國的 AI 先找班次。都只看到一個，其他收著
@@ -103,7 +105,7 @@ try {
     for (const s of ['夕陽海灘', '室內市集']) { await page.getByRole('textbox', { name: '加景點' }).fill(s); await tap(btn('加景點')) }
     await tap(btn('室內市集下雨也能去'))
     await done('5景點')
-    await tap(btn(/先幫我排/, false))
+    await btn(/^採用這/, false).waitFor(); await shot('6草稿'); await take()
     await tap(page.locator('.line summary').first())
     await shot('6還沒排'); await tap(btn('看夕陽'))
     await done('6每日')
@@ -122,6 +124,7 @@ try {
     await page.reload(); await btn('可以出門了').waitFor()
     // 家人：邀請、用他的手機看、回覆
     const tab = (t) => tap(page.locator('.tabs button', { hasText: t }))
+    await page.locator('.tabs button', { hasText: '表格' }).click(); await noOverflow('表格'); await shot('11表格')
     await tab('大家'); await tap(btn('開車').first()); await tap(btn('找景點').first()); await tap(btn('邀請一起編').first()); await shot('11家人')
     await tap(btn('用他的手機看').first()); await noOverflow('家人'); await shot('12家人的手機')
     if (await btn('改過什麼').count() || await page.locator('.tabs').count()) errors.push('家人看得到規劃者的功能')
@@ -152,7 +155,7 @@ try {
     console.log(`${place}：從排行程、出發到分享都走完`)
     // AI 先填：選好地方，其他先填成草稿，看過一次採用
     await tap(btn('返回')); taps = 0
-    await tap(btn('開始一趟旅行')); await tap(page.locator('.big').first()); await tap(btn(`看${place}`)); await tap(btn(`就去${place}`)); await tap(btn('返回'))
+    await tap(btn('開始一趟旅行')); await tap(page.locator('.big').first()); if (!await btn(`就去${place}`).count()) { await tap(page.locator('.mypick > summary')); await tap(btn(`看${place}`)) } await tap(btn(`就去${place}`)); await tap(btn('返回'))
     await tap(btn(/^AI 先幫我填/, false)); await btn(/^採用這/, false).waitFor(); await noOverflow('草稿'); await shot('22草稿')
     await tap(btn(/^採用這/, false)); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
@@ -170,5 +173,5 @@ try {
     }
     await page.close()
   }
-} catch (e) { errors.push(String(e).slice(0, 900)) } finally { await browser.close(); await server.close() }
+} catch (e) { if (shots) for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${shots}/卡住-${only ?? ''}.png`, fullPage: true }); errors.push(String(e).slice(0, 900)) } finally { await browser.close(); await server.close() }
 if (errors.length) { console.error(errors.join('\n')); process.exit(1) }
