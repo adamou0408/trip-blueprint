@@ -3,6 +3,7 @@ import type { Candidate } from './estimate'
 import { fill, N, num, trad } from './fill'
 import { PLACES } from './places'
 import type { Node } from './overview'
+import type { Plan } from './planb'
 import type { Now } from './road'
 import type { Call, Day, Trip } from './types'
 
@@ -44,6 +45,12 @@ export const simulated: Brain = {
       if (kind) return { text: `把第 ${n} 天改成${kind === 'easy' ? '輕鬆' : '休息'}日。內容要不要拿掉，你再決定。`, calls: [{ name: 'day.update', input: { id: day.id, kind } }] }
       const d = ask<Day>('trip.day', { day: n })
       return { text: `第 ${n} 天：${d.title}。${d.items.map((i) => `${i.time} ${i.title}`).join('、')}` }
+    }
+    const why = /下雨|雨好大|淋/.test(t) ? 'rain' : /累|走不動/.test(t) ? 'tired' : null
+    if (why && ask<Now>('trip.now', { at }).phase === 'during') {
+      const all = ask<Plan[]>('trip.planb', { at, why }), p = all[0]
+      if (!p) return { text: '今天剩下的都不用改，或已經訂好了。' }
+      return { text: `${p.label}，好嗎？${p.note}。${all.length > 1 ? `也可以：${all.slice(1).map((x) => x.label).join('、')}，在「旅途」點一下就好。` : ''}`, calls: [{ name: 'day.adapt', input: p.input }] }
     }
     if (/下一件|接下來|等一下/.test(t)) {
       const n = ask<Now>('trip.now', { at })

@@ -1,5 +1,6 @@
 import { unplaced } from './hopes'
 import { nowOf } from './road'
+import { stopOn } from './weather'
 import type { Duty, Trip } from './types'
 
 /** 分工只決定先看到什麼，不影響能做什麼。可以多選，也可以不選。 */
@@ -24,7 +25,7 @@ export function mineOf(t: Trip, id: string, at: string): Mine {
   const next = n.phase === 'during' ? n.next ?? n.tomorrow?.plan.items[0] : n.phase === 'before' ? t.plan[0]?.items[0] : null
   return {
     duties, simple: duties.length === 1 && duties[0] === 'follow',
-    goal: duties.includes('drive') && next ? { title: next.title, time: next.time, query: `${spot(next.title)} ${t.stops[0]?.name ?? ''}`.trim() } : null,
+    goal: duties.includes('drive') && next ? { title: next.title, time: next.time, query: `${spot(next.title)} ${stopOn(t, n.phase === 'before' ? 1 : n.next ? n.day : n.day + 1)?.name ?? ''}`.trim() } : null,
     open: duties.includes('scout') ? unplaced(t) : [],
   }
 }
