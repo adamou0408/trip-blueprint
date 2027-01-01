@@ -1,6 +1,7 @@
 import { chosenOf, fresh, OFFER_BASIS, slotsOf } from './book'
 import { CARE, CARES, unknownOf } from './cares'
 import { entryPlaces } from './entry'
+import { mealField, mealFormat, mealsOf, pickedOf } from './eat'
 import { placeOf } from './places'
 import { hopeTitle, urlIn } from './hopes'
 import { isSortField, isSource, sortField } from './sort'
@@ -61,6 +62,10 @@ export function fieldsOf(t: Trip): Field[] {
     ]),
     { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方，查到就填公休 closed（0 是星期日；天天開填空陣列）和位置 at（緯度、經度）。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
+    ...mealsOf(t).map((m): Field => ({
+      id: mealField(m.item.id), station: 'daily', name: `第 ${m.n + 1} 天${m.name}`, purpose: '照同行的人推薦一家，人不用自己找', format: mealFormat(t, m), source: true, who: 'look', actions: ['eat.add'], pick: 'one',
+      fits: (c) => input(c).item === m.item.id,
+    })),
     { id: 'wishes', station: 'sights', name: '許願清單', purpose: '人直接在對話裡給你截圖、連結或一段話時，整理到這裡', format: `${WISH_FORMAT}。from 留空`, source: false, who: 'ask', actions: ['hope.add'], pick: 'many', fits: (c) => wishOk(c, '') },
     ...t.hopes.filter((h) => isSource(t, h) || drafted(t, h.id)).sort((a, b) => +drafted(t, b.id) - +drafted(t, a.id)).slice(0, 30).map((h): Field => ({
       id: sortField(h.id), station: 'sights', name: `整理「${hopeTitle(h)}」`, purpose: '別人的行程、連結變成一個個願望', source: false, who: 'look', actions: ['hope.add'], pick: 'many',
@@ -71,6 +76,8 @@ export function fieldsOf(t: Trip): Field[] {
 }
 const drafted = (t: Trip, id: string) => t.drafts.some((d) => d.field === sortField(id))
 const wishOk = (c: Call, from: string) => { const i = input(c), s = String(i.text ?? '').trim(); return (i.from ?? '') === from && !!s && s.length <= 60 && !s.includes('\n') && !urlIn(s) && !i.shot }
+/** 有自己的畫面、自己的按鈕，走到那一步時不自動塞草稿，也不算那一步還沒做。 */
+export const ownScreen = (field: string) => /^(offer:|meal:|sort:|wishes$)/.test(field)
 /** 比較中和決定要去的地方，才需要細查。 */
 const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])].filter((p) => p !== 'other')
 const gaps = (t: Trip, place: string) => unknownOf(placeOf(place), {}, { t, range: null, cheapest: 0 }).filter((k) => k !== 'budget')
@@ -86,6 +93,7 @@ function filled(t: Trip, id: string): boolean | 'estimate' {
   if (id === 'when') return !!t.start
   if (id === 'move' || id === 'stay') { const s = t.costs[id]?.status; return s === 'estimate' ? 'estimate' : !!s }
   if (id.startsWith('offer:')) { const s = slotsOf(t).find((x) => x.id === id.slice(6)), o = s && chosenOf(t, s.id); if (o && fresh(o, s)) return true; return slotDone(t, s?.kind) }
+  if (id.startsWith('meal:')) return !!pickedOf(t, id.slice(5))
   if (id === 'spots') return t.spots.length >= spotGoal(t)
   if (id === 'plan') return t.plan.length === t.days
   if (isSortField(id)) return id === 'wishes' || !t.hopes.some((h) => id === sortField(h.id) && isSource(t, h))

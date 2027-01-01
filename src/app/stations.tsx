@@ -22,6 +22,7 @@ import { Discuss, openTalks } from './discuss'
 import { WorldMap } from './map'
 import { Breakdown, Split } from './money'
 import { Slots } from './book'
+import { MealHint, MealPick, Meals } from './eat'
 import { act, myId, query, toast, useStore } from './store'
 import { AddLine, Bar, Card, Checks, COST_COLOR, Fold, guess, mapsLink, span, Stepper, wan } from './ui'
 
@@ -291,6 +292,7 @@ export function Daily({ trip, edit }: P) {
   return <>
     {trip.plan.length < trip.days && edit && !trip.drafts.some((d) => d.field === 'plan' && d.options.length) && <button class="primary wide" disabled={!trip.stops.length} onClick={() => act('plan.scaffold')}><Icon n="daily" />先幫我排{trip.plan.length ? `剩下 ${trip.days - trip.plan.length} 天` : '一版'}</button>}
     {trip.plan.length > trip.days && <p class="warn"><Icon n="alert" />多了 {trip.plan.length - trip.days} 天，拿掉或改天數</p>}
+    {edit && trip.plan.length > 0 && <Meals trip={trip} go={setAt} />}
     {trip.plan.length > 0 && <Smooth trip={trip} edit={edit} go={setAt} />}
     {day && <>
       <div class="days" role="tablist">{trip.plan.map((d, n) => <button key={d.id} role="tab" aria-selected={n === i} class={d.kind} onClick={() => setAt(n)}><small>{date(n) || `第`}</small><b>{n + 1}</b><Icon n={d.kind} size={18} /></button>)}</div>
@@ -318,19 +320,20 @@ function DayView({ trip, day, n, edit, go }: P & { day: Day; n: number; go: (n: 
       <div class="seg kinds">{(Object.keys(KIND) as DayKind[]).map((k) => <button key={k} class={k} aria-pressed={day.kind === k} onClick={() => act('day.update', { id: day.id, kind: k })}><Icon n={k} size={18} />{KIND[k]}</button>)}</div>
     </fieldset>
     {day.note && <p class="hint">{day.note}</p>}
-    <ol class="line">{day.items.map((i) => <ItemView key={i.id} item={i} edit={edit} where={trip.stops[0]?.name ?? ''} />)}</ol>
+    <ol class="line">{day.items.map((i) => <ItemView key={i.id} trip={trip} item={i} edit={edit} where={trip.stops[0]?.name ?? ''} />)}</ol>
     {edit && left.length > 0 && <><p class="hint">還沒排進去，點一下排在 {time}</p><div class="chips left">{left.slice(0, 12).map((x) => <button key={x.name} class={x.must ? 'must' : ''} onClick={() => act('item.add', { day: day.id, time, title: x.name })}>{x.must && <Icon n="heart" size={18} />}{x.name}</button>)}</div></>}
     {edit && <><div class="addtime"><input type="time" aria-label="幾點" value={time} onInput={(e) => setTime(e.currentTarget.value)} /><AddLine label="加一件事" draft={`item${day.id}`} placeholder="做什麼" onAdd={(title) => act('item.add', { day: day.id, time, title })} /></div>
       <div class="tools"><button disabled={n === 0} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n - 1]!.id })) go(n - 1) }}><Icon n="back" />往前</button><button disabled={n === trip.plan.length - 1} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n + 1]!.id })) go(n + 1) }}>往後<Icon n="next" /></button><button onClick={() => act('day.remove', { id: day.id })}><Icon n="trash" />拿掉這天</button></div></>}
     <details class="more"><summary>討論這一天{openTalks(trip, day.id) > 0 && `（${openTalks(trip, day.id)}）`}<Icon n="next" size={18} /></summary><Discuss trip={trip} on={day.id} /></details>
   </Card>
 }
-function ItemView({ item: i, edit, where }: { item: Item; edit: boolean; where: string }) {
+function ItemView({ trip, item: i, edit, where }: { trip: Trip; item: Item; edit: boolean; where: string }) {
   const money = Object.values(i.cost).reduce((a, b) => a + (b ?? 0), 0)
   const icon = guess(i.title)
   return <li class={icon}>
     <span class="dot"><Icon n={icon} size={20} /></span>
-    <details><summary><time>{i.time}</time><b>{i.title}</b>{i.fixed && <em class="ok">已訂</em>}</summary>
+    <details><summary><time>{i.time}</time><b>{i.title}<MealHint trip={trip} item={i.id} /></b>{i.fixed && <em class="ok">已訂</em>}</summary>
+      <MealPick trip={trip} item={i.id} edit={edit} />
       {i.why && <p>{i.why}</p>}
       {(i.prep.length > 0 || i.onDay.length > 0) && <ul>{i.prep.map((p) => <li key={p}><Icon n="ready" size={16} />{p}</li>)}{i.onDay.map((p) => <li key={p}><Icon n="bell" size={16} />{p}</li>)}</ul>}
       {money > 0 && <p class="hint">{wan(money)} 元</p>}

@@ -1,4 +1,5 @@
 import { demoOffers, slotsOf } from './book'
+import { demoEats, mealField, mealsOf } from './eat'
 import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
 import { stopOn } from './legs'
@@ -6,6 +7,7 @@ import { placeOf } from './places'
 import { scaffold } from './scaffold'
 import { isSortField } from './sort'
 import { specOf, spotGoal } from './spec'
+import { MAX_DRAFTS } from './ids'
 import type { Call, Source, Spot, Trip } from './types'
 
 export interface DraftIn { field: string; title: string; why: string; options: { label: string; note: string; calls: Call[]; sources: Source[] }[] }
@@ -42,7 +44,12 @@ export function fillDrafts(t: Trip): DraftIn[] {
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }
-  return out.slice(0, 20)
+  // 推薦哪一家不在這裡決定：照同行的人現算，見 eat.ts
+  for (const m of mealsOf(t)) if (todo.has(mealField(m.item.id))) out.push({
+    field: mealField(m.item.id), title: `第 ${m.n + 1} 天${m.name}`, why: '示範的店，不是真的查到的',
+    options: demoEats(t, m).map((o) => ({ label: o.title.slice(0, 60), note: o.note ?? '', calls: [{ name: 'eat.add', input: o }], sources: [] })),
+  })
+  return out.slice(0, MAX_DRAFTS)
 }
 /** 範例要真的去同一個城市才算，不然去東京會拿到沖繩的景點。 */
 function near(t: Trip, stops: [string, string, number][]) {

@@ -4,7 +4,7 @@ import { blockers, lastUndoable, restoreCost } from '../core/actions'
 import { EXAMPLES } from '../core/examples'
 import { festivalCard, festivalOf, festivalsIn } from '../core/festivals'
 import { placeOf } from '../core/places'
-import { fieldsOf } from '../core/spec'
+import { fieldsOf, ownScreen } from '../core/spec'
 import type { statusOf } from '../core/status'
 import { OPEN_STATIONS, stationName, tipOf } from '../core/template'
 import type { StationId, Trip } from '../core/types'
@@ -74,7 +74,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   // AI 先填：走到這一步就看得到填好的草稿，採用了才算
   useEffect(() => { if (edit) fillStep(trip, id) }, [id])
-  const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !/^(offer:|sort:|wishes)/.test(d.field))
+  const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !ownScreen(d.field))
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
     if (!trip.start) return go('pick')

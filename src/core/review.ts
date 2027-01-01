@@ -62,3 +62,5 @@ export function review(t: Trip): Finding[] {
 }
 /** 還看不出來的事，要說清楚。 */
 export const reviewGaps = (t: Trip): string[] => { const used = t.spots.filter((s) => t.plan.some((d) => d.items.some((i) => i.title.includes(s.name)))); return [used.some((s) => !s.closed) || !used.length ? '公休' : '', used.some((s) => !s.at) || !used.length ? '遠近' : '', !t.start ? '星期幾' : '', t.stops.length > 1 && used.some((s) => spotStop(t, s) === null) ? '在哪一站' : ''].filter(Boolean) }
+/** 還在開發的分支從這裡拿，留著相容。 */
+export { kmApart } from './legs'

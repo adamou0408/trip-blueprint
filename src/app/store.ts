@@ -6,7 +6,7 @@ import { sortDrafts } from '../core/sort'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
-import { fieldsOf } from '../core/spec'
+import { fieldsOf, ownScreen } from '../core/spec'
 import { copyShared, shareOf, type Shared } from '../core/share'
 import { dropDrafts } from './draft'
 import { dropShots, sweepShots } from './shots'
@@ -97,7 +97,7 @@ export const askAi = (t: Trip) => act('draft.submit', { drafts: fillDrafts(t) })
 /** 走到哪一步，那一步還空著的先填成草稿。同一格只主動填一次，人不要就不再塞。交通住宿在自己的畫面找。 */
 const offered = new Set<string>()
 export function fillStep(t: Trip, id: string) {
-  const at = new Map(fieldsOf(t).map((f) => [f.id, f.station as string])), list = fillDrafts(t).filter((d) => at.get(d.field) === id && !d.field.startsWith('offer:') && !offered.has(`${t.id}/${d.field}`))
+  const at = new Map(fieldsOf(t).map((f) => [f.id, f.station as string])), list = fillDrafts(t).filter((d) => at.get(d.field) === id && !ownScreen(d.field) && !offered.has(`${t.id}/${d.field}`))
   list.forEach((d) => offered.add(`${t.id}/${d.field}`))
   if (list.length) act('draft.submit', { drafts: list })
 }
