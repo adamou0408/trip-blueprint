@@ -156,3 +156,4 @@ dialog.compare{width:min(100vw,640px);max-width:100vw;max-height:94dvh;padding:0
 .primary.later small{color:#fff}.hope.ref{border-radius:4px;padding:2px 0 6px 12px}
 .card.entry{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px}
 .smooth:not(.ok){color:var(--mute)}
+.card h2.row>span{display:flex;gap:8px;align-items:center}
