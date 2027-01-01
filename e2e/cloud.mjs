@@ -12,7 +12,7 @@ const m = await memory()
 let heard = 0
 const say = (stop_reason, content) => ({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', container: null, stop_reason, content, usage: { input_tokens: 100, output_tokens: 10, iterations: null, server_tool_use: null } })
 const use = (name, input) => say('tool_use', [{ type: 'tool_use', id: 't', name, input }])
-const AI = { send: async (p) => { heard++; if (p.tools.some((t) => t.name === 'suggest')) return use('suggest', { say: '改成七天，對嗎？', calls: [{ name: 'trip.setBasics', input: { days: 7 } }] }); await new Promise((r) => setTimeout(r, 1500)); return p.messages.length > 1 ? say('end_turn', []) : use('submit_drafts', { drafts: [{ field: 'spots', title: '景點', why: '假的 Claude 查過，沒找到', options: [] }] }) } }
+const AI = { send: async (p) => { heard++; if (p.tools.some((t) => t.name === 'suggest')) return use('suggest', { say: '改成七天，對嗎？', calls: [{ name: 'trip.setBasics', input: { days: 7 } }] }); await new Promise((r) => setTimeout(r, 800)); return p.messages.length > 1 || !p.messages[0].content.includes('"id":"spots"') ? say('end_turn', []) : use('submit_drafts', { drafts: [{ field: 'spots', title: '景點', why: '假的 Claude 查過，沒找到', options: [] }] }) } }
 const env = { DB: m.db, TEST_CODE: '測試', AI }
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const web = createServer(async (q, s) => {

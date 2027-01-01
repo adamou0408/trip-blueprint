@@ -1,4 +1,6 @@
-import { chosenOf, fresh, OFFER_BASIS, slotsOf } from './book'
+import { chosenOf, fresh, isGround, OFFER_BASIS, slotsOf } from './book'
+import { LEG_RIDES, ON_SPOT, RIDES } from './ride'
+import { allSet } from './topics'
 import { CARE, CARES, unknownOf } from './cares'
 import { entryPlaces } from './entry'
 import { mealField, mealFormat, mealsOf, pickedOf } from './eat'
@@ -54,12 +56,17 @@ export function fieldsOf(t: Trip): Field[] {
     // 知道日期就一段一段查，不然只能問大概的總額
     ...(t.start ? slotsOf(t).map((s): Field => ({
       id: `offer:${s.id}`, station: 'book', name: s.kind === 'stay' ? s.name : `${s.name} ${s.round ? '來回' : '怎麼去'}`, purpose: '選一個去訂，預算才準', source: true, who: 'look', actions: ['offer.add'], pick: 'one',
-      format: `slot 填 ${s.id}，${s.from}${s.to === s.from ? '' : ` 到 ${s.to}`}。給兩三個差別清楚的選項：price 是全部 ${t.members.length} 人的台幣總額（查不到填 null），mins 是路上幾分鐘，refund 填 free 或 no，until 是免費取消到哪一天，note 一句話寫${s.kind === 'stay' ? '離車站多遠、適不適合小孩和長輩' : '幾點到、累不累'}，url 是可以訂的那一頁。不要放訂位代號和姓名`,
+      format: `slot 填 ${s.id}，${s.from}${s.to === s.from ? '' : ` 到 ${s.to}`}。給兩三個差別清楚的選項：price 是全部 ${t.members.length} 人的台幣總額（查不到填 null），mins 是路上幾分鐘，refund 填 free 或 no，until 是免費取消到哪一天，note 一句話寫${s.kind === 'stay' ? '離車站多遠、適不適合小孩和長輩' : '幾點到、累不累'}，url 是可以訂的那一頁。${isGround(s) ? `走法全部看過再說：ride 填 ${LEG_RIDES.map(([x, y]) => `${x} ${y}`).join('、')}，不行的寫在 no。` : ''}替人判斷好：只有一個填 best: true，why 一句話說為什麼選它；其他的 why 寫為什麼沒選。不要放訂位代號和姓名`,
       fits: (c) => input(c).slot === s.id,
     })) : [
     cost('move', '交通花費', `全部人來回和當地交通的總額（台幣，低到高），給兩三種走法比較`),
     cost('stay', '住宿花費', '全部晚數的總額（台幣，低到高），給兩三個地區或住宿比較，寫離車站多遠、適不適合小孩'),
     ]),
+    ...(t.stops.length ? [{
+      id: 'ride', station: 'book', name: '當地怎麼移動', purpose: '到了每一站，只給人看推薦的那一種', source: true, who: 'look', actions: ['best.set'], pick: 'one',
+      format: `一個選項就好，boards 每一站一份：${t.stops.map((s) => `ride:${s.id}（${s.name}）`).join('、')}。每一站都要看過 ${RIDES.map(([x, y]) => `${x} ${y}`).join('、')}，一種一個 option。想一想人數、長輩小孩、推車、暈車、天氣、駕照、末班車、花費，pick 只推薦一種，why 一句話說原因，其他的 why 寫為什麼沒選；真的不行才寫 no。price 是全部的人一天的台幣區間，per 填「一天」。查到的 known 填 checked，在 marks 附 src；自己估的填 estimate；沒查到的不要猜，寫進 unknown`,
+      fits: (c: Call) => { const b = input(c).boards; return Array.isArray(b) && t.stops.every((s) => b.some((x: { topic?: unknown }) => x?.topic === `ride:${s.id}`)) && b.every((x: { topic?: unknown }) => String(x?.topic).startsWith('ride:')) },
+    } satisfies Field] : []),
     { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方，查到就填公休 closed（0 是星期日；天天開填空陣列）和位置 at（緯度、經度）。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
     ...mealsOf(t).map((m): Field => ({
@@ -90,7 +97,9 @@ function filled(t: Trip, id: string): boolean | 'estimate' {
   if (id === 'people') return t.log.some((l) => l.action === 'trip.setBasics') || t.steps.needs.status === 'done' || !!t.from?.length
   if (id === 'when') return !!t.start
   if (id === 'move' || id === 'stay') { const s = t.costs[id]?.status; return s === 'estimate' ? 'estimate' : !!s }
-  if (id.startsWith('offer:')) { const s = slotsOf(t).find((x) => x.id === id.slice(6)), o = s && chosenOf(t, s.id); if (o && fresh(o, s)) return true; return slotDone(t, s?.kind) }
+  if (id.startsWith('offer:')) { const s = slotsOf(t).find((x) => x.id === id.slice(6)), o = s && chosenOf(t, s.id); if (o && fresh(o, s)) return o.price !== null || ON_SPOT.includes(o.ride ?? '') || !o.ride || 'estimate'; return slotDone(t, s?.kind) }
+  // 手上的規則已經先推薦了一個，只是還沒有人去查
+  if (id === 'ride') return allSet(t, 'ride') || 'estimate'
   if (id.startsWith('meal:')) return !!pickedOf(t, id.slice(5))
   if (id === 'spots') return t.spots.length >= spotGoal(t)
   if (id === 'plan') return t.plan.length === t.days

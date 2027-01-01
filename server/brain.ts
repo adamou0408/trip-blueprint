@@ -111,6 +111,10 @@ function seenIn(m: BetaMessage, seen: Set<string>) {
     if (b.type === 'web_fetch_tool_result' && b.content.type === 'web_fetch_result') seen.add(plain(b.content.url))
   }
 }
+/** 草稿裡每一層的網址；推薦的理由也各自附來源，不能只看最外面。 */
+const urlsIn = (v: unknown): string[] => Array.isArray(v) ? v.flatMap(urlsIn) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => (k === 'url' && typeof x === 'string' ? (x ? [x] : []) : urlsIn(x))) : []
+/** 查詢日期由伺服器寫今天，不信它自己填的。 */
+const dated = <T>(v: T, today: string): T => (Array.isArray(v) ? v.map((x) => dated(x, today)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'checkedAt' && 'url' in v ? today : dated(x, today)])) : v) as T
 interface Draft { field: string; options: { calls: Call[]; sources?: { url: string; checkedAt?: string }[] }[] }
 export interface Desk { trip: Trip; spec: SpecRow[]; submit(drafts: unknown[]): Promise<unknown> }
 /** 一次查幾格：少一點，每一格查得比較仔細，查好一批就先放進去。 */
@@ -156,12 +160,12 @@ ${RULES}
         const drafts = (p.data as { drafts: Draft[] }).drafts
         const other = drafts.find((d) => !mine.has(d.field))
         // 來源要是這次真的看到的網頁，不收憑印象寫的
-        const urls = drafts.flatMap((d) => d.options.flatMap((o) => [...(o.sources ?? []).map((s) => s.url), ...o.calls.map((c) => (c.input as { url?: unknown } | null)?.url).filter((u): u is string => typeof u === 'string' && !!u)]))
+        const urls = urlsIn(drafts)
         const made = urls.find((u) => !seen.has(plain(u)))
         if (other) { answer(`這次不用填 ${other.field}`, true); continue }
         if (made) { answer(`這次沒有看過這個網址，不能當來源：${made}`, true); continue }
         try {
-          await submit(show(drafts.map((d) => ({ ...d, options: d.options.map((o) => ({ ...o, sources: (o.sources ?? []).map((s) => ({ ...s, checkedAt: today })) })) }))))
+          await submit(show(dated(drafts, today)))
           filled += drafts.filter((d) => d.options.length).length; for (const d of drafts) mine.delete(d.field)
           answer(mine.size ? `收到了，還有 ${[...mine].join('、')}` : '全部收到了')
         } catch (e) { if (!(e instanceof ActionError)) throw e; answer(e.message, true) }

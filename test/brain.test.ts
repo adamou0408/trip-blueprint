@@ -75,6 +75,12 @@ describe('真的 Claude（假回答）', () => {
     await act('place.choose', { place: 'japan' }); await act('hope.add', { text: 'https://blog.example/trip' }); await act('hope.add', { text: '', shot: 'abc' }); plan = [() => text('好')]
     const [link, shot] = (await trip()).hopes.map((h: any) => `sort:${h.id}`); await look(link); expect(sent[0].messages[0].content).toContain(`"id":"${link}"`); await look(shot); expect(sent).toHaveLength(1)
   })
+  it('推薦的理由裡附的來源，也要是這次看到的網頁', async () => {
+    await act('place.choose', { place: 'japan' })
+    const mark = { text: '有直達', known: 'checked', src: { title: '官網', url: 'https://made-up.example/', checkedAt: '2020-01-01' } }
+    plan = [() => msg('tool_use', [found('https://ok.example/'), ...use('submit_drafts', { drafts: [{ field: 'ride', title: '怎麼移動', options: [{ label: '地鐵', calls: [{ name: 'best.set', input: { boards: [{ marks: [mark] }] } }], sources: [{ title: '官網', url: 'https://ok.example/', checkedAt: '2020-01-01' }] }] }] }).content]), () => text('好')]
+    await look('ride'); expect(sent[1].messages.at(-1).content[0].content).toContain('made-up.example'); expect((await trip()).drafts).toEqual([])
+  })
   it('每一餐另外按才查，不會跟著其他的一起花錢', async () => {
     await act('place.choose', { place: 'japan' }); await act('plan.fill', { days: Array.from({ length: (await trip()).days }, () => ({ kind: 'main', title: '走走', note: '', items: [{ time: '12:00', title: '午餐' }] })) }); expect((await trip()).plan.length).toBeGreaterThan(0); plan = Array.from({ length: 9 }, () => () => text('好'))
     await look(); expect(JSON.stringify(sent.map((s) => s.messages[0].content))).not.toContain('"id":"meal:'); const n = sent.length; await look('meal:'); expect(sent[n].messages[0].content).toContain('"id":"meal:')
