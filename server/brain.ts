@@ -3,7 +3,7 @@ import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaToolUnio
 import { z } from 'zod'
 import { ActionError, ACTIONS, catalog, preview, type Ctx } from '../src/core/actions'
 import type { Brain } from '../src/core/chat'
-import { onlyShot } from '../src/core/helper'
+import { MEALS, onlyShot, toLook } from '../src/core/helper'
 import type { SpecRow } from '../src/core/spec'
 import type { Call, Trip } from '../src/core/types'
 import { AGE_WORD } from '../src/core/words'
@@ -123,7 +123,7 @@ export async function lookUp(send: Send, read: () => Promise<Desk>, field: strin
   let filled = 0
   for (let round = 0; round < ROUNDS; round++) {
     const { trip, spec, submit } = await read(), { hide, show } = masks(trip)
-    const todo = spec.filter((f) => !tried.has(f.id) && !onlyShot(trip, f.id) && (field ? f.id === field : f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))).slice(0, BATCH)
+    const todo = spec.filter((f) => !tried.has(f.id) && (field && field !== MEALS ? f.id === field && !onlyShot(trip, f.id) : toLook(trip, f, field))).slice(0, BATCH)
     if (!todo.length) break
     for (const f of todo) tried.add(f.id)
     const mine = new Set(todo.map((f) => f.id)), use = new Set(todo.flatMap((f) => f.actions)), seen = new Set<string>(), today = now().toISOString().slice(0, 10)

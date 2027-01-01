@@ -1,10 +1,12 @@
 import { demoOffers, slotsOf } from './book'
+import { demoEats, mealField, mealsOf } from './eat'
 import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
 import { placeOf } from './places'
 import { scaffold } from './scaffold'
 import { isSortField } from './sort'
 import { specOf, spotGoal } from './spec'
+import { MAX_DRAFTS } from './ids'
 import type { Call, Source, Spot, Trip } from './types'
 
 export interface DraftIn { field: string; title: string; why: string; options: { label: string; note: string; calls: Call[]; sources: Source[] }[] }
@@ -41,7 +43,12 @@ export function fillDrafts(t: Trip): DraftIn[] {
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }
-  return out.slice(0, 20)
+  // 推薦哪一家不在這裡決定：照同行的人現算，見 eat.ts
+  for (const m of mealsOf(t)) if (todo.has(mealField(m.item.id))) out.push({
+    field: mealField(m.item.id), title: `第 ${m.n + 1} 天${m.name}`, why: '示範的店，不是真的查到的',
+    options: demoEats(t, m).map((o) => ({ label: o.title.slice(0, 60), note: o.note ?? '', calls: [{ name: 'eat.add', input: o }], sources: [] })),
+  })
+  return out.slice(0, MAX_DRAFTS)
 }
 /** 範例要真的去同一個城市才算，不然去東京會拿到沖繩的景點。 */
 function near(t: Trip, stops: [string, string, number][]) {
@@ -50,6 +57,9 @@ function near(t: Trip, stops: [string, string, number][]) {
 /** 截圖只在人的手機上，伺服器看不到，不要讓它交「查不到」。 */
 export const onlyShot = (t: Trip, field: string) => field.startsWith('sort:') && !!t.hopes.find((h) => `sort:${h.id}` === field)?.shot
 /** 真的 Claude 可以自己上網查的格子。 */
-export const canLook = (t: Trip) => specOf(t, true).filter((f) => !onlyShot(t, f.id) && f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))
+/** 每一餐在「每天行程」另外按，不和其他的混在一起查。 */
+export const MEALS = 'meal:'
+export const canLook = (t: Trip, only = '') => specOf(t, true).filter((f) => toLook(t, f, only))
+export const toLook = (t: Trip, f: { id: string; who: string; state: string }, only = '') => !onlyShot(t, f.id) && f.who === 'look' && (f.state === 'empty' || f.state === 'estimate') && f.id.startsWith(MEALS) === (only === MEALS)
 /** 要真的 AI 才查得到的格子。 */
 export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }

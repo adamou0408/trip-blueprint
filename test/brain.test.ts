@@ -75,6 +75,10 @@ describe('真的 Claude（假回答）', () => {
     await act('place.choose', { place: 'japan' }); await act('hope.add', { text: 'https://blog.example/trip' }); await act('hope.add', { text: '', shot: 'abc' }); plan = [() => text('好')]
     const [link, shot] = (await trip()).hopes.map((h: any) => `sort:${h.id}`); await look(link); expect(sent[0].messages[0].content).toContain(`"id":"${link}"`); await look(shot); expect(sent).toHaveLength(1)
   })
+  it('每一餐另外按才查，不會跟著其他的一起花錢', async () => {
+    await act('place.choose', { place: 'japan' }); await act('plan.fill', { days: Array.from({ length: (await trip()).days }, () => ({ kind: 'main', title: '走走', note: '', items: [{ time: '12:00', title: '午餐' }] })) }); expect((await trip()).plan.length).toBeGreaterThan(0); plan = Array.from({ length: 9 }, () => () => text('好'))
+    await look(); expect(JSON.stringify(sent.map((s) => s.messages[0].content))).not.toContain('"id":"meal:'); const n = sent.length; await look('meal:'); expect(sent[n].messages[0].content).toContain('"id":"meal:')
+  })
   it('外人和沒有鑰匙的人都不能用', async () => {
     token = 'x'.repeat(40); for (const [k, u] of [['GET', 'ai'], ['POST', 'chat'], ['POST', 'fill']] as const) expect((await call(k, `/api/trips/${id}/${u}`, k === 'POST' ? { text: '嗨' } : undefined)).status).toBe(404)
     expect(sent).toEqual([])
