@@ -42,7 +42,10 @@ const rows: Row[] = [
   { id: 'canada', name: '加拿大', scene: 'peak', hours: [11, 11], entry: 'apply', entryNote: '先辦 eTA', ease: 2, easeNote: '國家公園要開車', safety: 'grey', safetyNote: '灰色', minDays: 9, best: ['nature'], also: ['city', 'snow', 'animal'], far: '國家公園要開車', fare: 26500, daily: local(216) },
 ]
 export const PLACES: Place[] = rows.map((r) => ({ season: '', also: [], far: '', ...r }))
+/** 手上還沒有資料的國家：照樣排得進路線，但入境、警示、花費都說還沒有，不猜。 */
+export const OTHER: Place = { id: 'other', name: '其他國家', scene: 'city', hours: null, entry: 'easy', entryNote: '還沒有資料', ease: 2, easeNote: '還沒有資料', safety: 'grey', safetyNote: '還沒有資料', season: '', minDays: 1, best: [], also: [], far: '', fare: null, daily: null }
 export function placeOf(id: string): Place {
+  if (id === OTHER.id) return OTHER
   const p = PLACES.find((x) => x.id === id)
   if (!p) throw new Error(`沒有「${id}」的資料`)
   return p

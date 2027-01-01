@@ -42,7 +42,7 @@ export function overviewOf(t: Trip): Node[] {
       t.stops.map((x) => ({ text: `${x.name} ${x.nights} 晚`, tone: '' }))),
     node('who', '誰去', `${t.members.length} 人`, others.length ? `${ok.length}/${others.length} 人說可以` : '只有你', others.length && ok.length === others.length ? 'ok' : others.some((m) => reply(m.id)[1] === 'bad') ? 'bad' : others.length ? 'mid' : '', null,
       others.map((m) => ({ text: `${m.name}：${reply(m.id)[0]}`, tone: reply(m.id)[1] }))),
-    node('days', '每天', t.plan.length ? `排了 ${Math.min(t.plan.length, t.days)}/${t.days} 天` : '還沒排', t.plan.length ? `${t.plan.filter((d) => d.kind === 'rest' || d.kind === 'easy').length} 天輕鬆或休息` : '選好地方就能先排一版', t.plan.length === t.days ? 'ok' : t.plan.length ? 'mid' : '', 'daily',
+    node('days', '每天', t.plan.length ? `排了 ${Math.min(t.plan.length, t.days)}/${t.days} 天` : '還沒排', t.plan.length ? `${t.plan.filter((d) => d.kind === 'rest' || d.kind === 'easy').length} 天輕鬆或休息` : t.stops.length ? '可以先排一版' : '選好地方就能先排一版', t.plan.length === t.days ? 'ok' : t.plan.length ? 'mid' : '', 'daily',
       t.plan.map((d, i) => ({ text: `第 ${i + 1} 天：${d.title}`, tone: '' }))),
     node('hopes', '想去的', hopes.length ? `排進 ${placed.length}/${hopes.length}` : '還沒許願', s.mustLeft ? `${s.mustLeft} 個一定要的還沒排` : hopes.length ? '一定要的都排了' : '', s.mustLeft ? 'bad' : hopes.length && placed.length === hopes.length ? 'ok' : hopes.length ? 'mid' : '', 'sights',
       hopes.map((h) => { const o = hopeState(t, h); return { text: `${hopeTitle(h).slice(0, 30)}：${o === 'placed' ? '排好了' : '還沒排'}`, tone: o === 'placed' ? 'ok' : h.level === 'must' ? 'bad' : 'mid' } as const })),

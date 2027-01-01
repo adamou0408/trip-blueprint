@@ -1,5 +1,5 @@
 import { ActionError, execute, preview, type Ctx, type Preview } from './actions'
-import type { Candidate } from './estimate'
+import { pickOf, type Board } from './best'
 import { fill, N, num, trad } from './fill'
 import { PLACES } from './places'
 import type { Node } from './overview'
@@ -68,8 +68,9 @@ export const simulated: Brain = {
     }
     const place = PLACES.find((p) => t.includes(p.name))
     if (/去哪|比較|推薦|還沒決定/.test(t) && !place) {
-      const c = ask<Candidate[]>('places.compare').slice(0, 3)
-      return { text: `依這次的人和天數，先看這三個：${c.map((x) => `${x.place.name}${x.range ? `（${yuan(x.range[0])} 到 ${yuan(x.range[1])} 元）` : '（先不估）'}`).join('、')}。` }
+      const b = ask<Board>('places.best'), top = pickOf(b)
+      if (!top) return { text: '照現在的條件，沒有適合的地方。少選一樣最想要的，或飛久一點，再問我一次。' }
+      return { text: `推薦${top.name}：${top.why}${top.price ? `，大約 ${yuan(top.price[0])} 到 ${yuan(top.price[1])} 元` : '，花費先不估'}。${b.unknown.length ? `還沒算進${b.unknown.join('、')}。` : ''}${b.options.length} 個地方都看過，其他的在「去哪裡」。`, ...(trip.stops.length ? {} : { calls: [{ name: 'place.choose', input: { place: top.id } }] }) }
     }
     if (got.calls.length || got.notes.length) return said(got)
     const wish = raw.trim().match(/(?:一定要|必[須须]|想要?|希望).+/)?.[0]
