@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { ActionError, confirm, createTrip, draftEffect, execute, oldWish, seenOf, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
+import { simulated, talk, type Turn } from '../core/chat'
 import { fillDrafts } from '../core/helper'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
@@ -14,9 +15,9 @@ import type { Draft, Role, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
-interface State { trips: Trip[]; current: string | null; role: Role; toast: string; /** 剛存好的那一步，可以馬上復原 */ saved: { id: string; text: string } | null; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 正在看哪個節慶，還沒開始規劃 */ festival: Festival | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
+interface State { trips: Trip[]; current: string | null; role: Role; toast: string; /** 剛存好的那一步，可以馬上復原 */ saved: { id: string; text: string } | null; unsaved: boolean; cloud: boolean; /** 伺服器接上真的 Claude 了 */ ai: boolean; /** 這一趟的 Claude 現在怎樣；null 是用模擬的 */ brain: (cloud.Brain & { trip: string }) | null; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 正在看哪個節慶，還沒開始規劃 */ festival: Festival | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
 function load(): State {
-  const empty: State = { trips: [], current: null, role: 'planner', toast: '', saved: null, unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, festival: null, link: null, clock: null }
+  const empty: State = { trips: [], current: null, role: 'planner', toast: '', saved: null, unsaved: false, cloud: false, ai: false, brain: null, waiting: 0, as: null, habits: [], shared: null, festival: null, link: null, clock: null }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits.map((h: Habit) => (h.id === 'wish' ? { ...h, wishes: h.wishes ?? oldWish(h) } : h)) : [], current: d.current ?? null } : empty
@@ -92,12 +93,38 @@ export function confirmAi(p: Preview): boolean {
 }
 /** 模擬的 AI 把缺的格子先填成草稿；真的 AI 從伺服器的 MCP 進來，走同一個功能。 */
 export const askAi = (t: Trip) => act('draft.submit', { drafts: fillDrafts(t) })
+/** 這一趟現在是不是真的 Claude。 */
+export const brainOf = (t: Trip) => (state.ai && state.brain?.trip === t.id && state.brain.state !== 'off' ? state.brain : null)
+export const isReal = (b: cloud.Brain | null) => b?.state === 'on' || b?.state === 'near'
+const setBrain = (id: string, b: cloud.Brain) => { const was = state.brain; if (was?.trip !== id || was.state !== b.state || was.running !== b.running || was.note !== b.note) set({ brain: { ...b, trip: id } }) }
+/** 看看額度還有沒有、查完了沒。 */
+export async function seeBrain(id: string | null) {
+  if (!state.ai || !id || !cloud.linked(id)) return
+  const was = state.brain?.trip === id && state.brain.running
+  try { const b = await cloud.brain(id); if (state.current !== id) return; setBrain(id, b); if (was && !b.running) { cloud.pull(id); if (b.note) toast(b.note) } } catch { /* 下次再看 */ }
+}
+/** 跟 AI 說話：存在伺服器的問真的 Claude，其他的用模擬的。 */
+export async function askChat(t: Trip, text: string, before: { me: boolean; text: string }[]): Promise<Turn> {
+  const at = clock(t).at
+  if (brainOf(t)) try {
+    const r = await cloud.chat(t.id, { text, at, before: before.slice(-6).map(({ me, text }) => ({ me, text })) })
+    setBrain(t.id, { ...state.brain!, state: r.state })
+    if (r.turn.preview && r.turn.preview.version !== state.trips.find((x) => x.id === t.id)?.version) cloud.pull(t.id)
+    return r.turn
+  } catch (e) { if (e instanceof cloud.Refused) throw e; setBrain(t.id, { ...state.brain!, state: 'down' }) }
+  return talk(state.trips.find((x) => x.id === t.id) ?? t, text, simulated, aiCtx(), at)
+}
+/** 請 AI 填缺的：真的 Claude 在伺服器上網查，查好一批放一批；用不了就先用模擬的。 */
+export async function fillAi(t: Trip, field?: string) {
+  if (!isReal(brainOf(t))) return askAi(t)
+  try { const b = await cloud.lookUp(t.id, field); setBrain(t.id, b); if (b.note) toast(b.note) } catch (e) { sorry(e) }
+}
 export const effect = (t: Trip, d: Draft, n: number) => draftEffect(t, d, n, ctx())
 export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(t, name, input, ctx()).result as T
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
 export async function newTrip() {
   if (state.cloud && cloud.code()) {
-    try { const t = await cloud.create(); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null }); recall(); return stamp() }
+    try { const t = await cloud.create(); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null }); void seeBrain(t.id); recall(); return stamp() }
     catch (e) { return toast(e instanceof cloud.Refused ? e.message : '現在連不上，等一下再試') }
   }
   const t = createTrip({}, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null })
@@ -133,7 +160,7 @@ function sweep() {
   blank = ''
   if (t) { set({ trips: state.trips.filter((x) => x !== t), current: null }); void cloud.remove(t.id).catch(() => {}) }
 }
-export const openTrip = (id: string | null) => { sweep(); set({ saved: null, current: id, ...seat(id) }); if (id) cloud.pull(id) }
+export const openTrip = (id: string | null) => { sweep(); set({ saved: null, current: id, ...seat(id) }); if (id) { cloud.pull(id); void seeBrain(id) } }
 /** 模擬用家人的手機看；null 回到規劃者。 */
 export const setAs = (id: string | null) => set({ as: id, role: id ? 'companion' : 'planner' })
 export const keepHabit = (h: Habit) => set({ habits: [...state.habits.filter((x) => x.id !== h.id), h] })
@@ -171,7 +198,7 @@ export function exportTrip(t: Trip) {
 /** 伺服器的行程加上還沒送出的修改，重新算一次畫面。 */
 cloud.start({
   version: (id) => state.trips.find((t) => t.id === id)?.version ?? 0,
-  ready: (open) => { if (open) set({ cloud: true }); if (state.current) cloud.pull(state.current) },
+  ready: (open, ai) => { set({ cloud: open, ai }); if (state.current) { cloud.pull(state.current); void seeBrain(state.current) } },
   waiting: (waiting) => { if (waiting !== state.waiting) set({ waiting }) },
   refused: toast,
   merge(server, pending) {
@@ -225,3 +252,6 @@ const fresh = () => { if (state.current && !document.querySelector('dialog[open]
 document.addEventListener('visibilitychange', () => { fresh(); if (document.visibilityState === 'visible') void cloud.sync() })
 setInterval(() => { if (!state.current && document.visibilityState === 'visible') void cloud.sync() }, 15_000)
 setInterval(fresh, 5_000)
+// 正在查的時候常看一下；平常只偶爾確認額度，連不上的也會自己恢復
+let beat = 0
+setInterval(() => { if (document.visibilityState === 'visible' && (state.brain?.running || ++beat % 12 === 0)) void seeBrain(state.current) }, 5_000)

@@ -46,5 +46,7 @@ export function fillDrafts(t: Trip): DraftIn[] {
 function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
 }
+/** 真的 Claude 可以自己上網查的格子。 */
+export const canLook = (t: Trip) => specOf(t, true).filter((f) => f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))
 /** 要真的 AI 才查得到的格子。 */
 export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }

@@ -8,7 +8,12 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 const v = await vite({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' })
 const [{ handle }, { memory }] = [await v.ssrLoadModule('/server/index.ts'), await v.ssrLoadModule('/test/db.ts')]
 const m = await memory()
-const env = { DB: m.db, TEST_CODE: '測試' }
+// 假的 Claude：只回固定的答案，不連外
+let heard = 0
+const say = (stop_reason, content) => ({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', container: null, stop_reason, content, usage: { input_tokens: 100, output_tokens: 10, iterations: null, server_tool_use: null } })
+const use = (name, input) => say('tool_use', [{ type: 'tool_use', id: 't', name, input }])
+const AI = { send: async (p) => { heard++; if (p.tools.some((t) => t.name === 'suggest')) return use('suggest', { say: '改成七天，對嗎？', calls: [{ name: 'trip.setBasics', input: { days: 7 } }] }); await new Promise((r) => setTimeout(r, 1500)); return p.messages.length > 1 ? say('end_turn', []) : use('submit_drafts', { drafts: [{ field: 'spots', title: '景點', why: '假的 Claude 查過，沒找到', options: [] }] }) } }
+const env = { DB: m.db, TEST_CODE: '測試', AI }
 const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const web = createServer(async (q, s) => {
   if (!q.url.startsWith('/api/')) { const f = q.url === '/' ? '/index.html' : q.url; try { s.setHeader('content-type', TYPE[extname(f)] ?? 'text/plain'); return s.end(readFileSync(`dist${f}`)) } catch { s.statusCode = 404; return s.end() } }
@@ -38,8 +43,14 @@ try {
   // 剛加的東西馬上再改，編號要對得上
   await wish('吃冰'); await page.locator('.hope summary', { hasText: '吃冰' }).click(); await page.locator('.hope[open]').getByRole('button', { name: '一定要' }).click()
   await until(async () => (await row()).hopes.find((h) => h.text === '吃冰')?.level === 'must', '連續修改沒有對上')
-  await page.getByLabel('跟 AI 說').fill('改成七天'); await btn('送出').click(); await btn('對，放進去').click()
-  await until(async () => (await row()).days === 7, 'AI 的提案沒有存到伺服器')
+  await page.getByText('真的 Claude').waitFor(); await page.getByLabel('跟 AI 說').fill('改成七天'); await btn('送出').click(); await btn('對，放進去').click()
+  await until(async () => (await row()).days === 7, 'AI 的提案沒有存到伺服器'); if (!heard) fail('沒有問到伺服器上的 Claude')
+  // 請 Claude 上網查：在伺服器上跑，查好自己出現；額度用完就說清楚，改用模擬的
+  await page.getByLabel('跟 AI 說').fill('就去花蓮'); AI.send = ((old) => async (p) => p.tools.some((t) => t.name === 'suggest') ? use('suggest', { say: '去花蓮，對嗎？', calls: [{ name: 'place.choose', input: { place: 'taiwan', reason: '想去' } }] }) : old(p))(AI.send)
+  await btn('送出').click(); await btn('對，放進去').click(); await page.getByRole('button', { name: /Claude 上網查/ }).click(); await page.getByText('Claude 正在上網查').waitFor(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/Claude在查.png` })
+  await until(async () => (await row()).drafts.some((d) => d.field === 'spots'), 'Claude 查的沒有放進草稿')
+  await m.sql("UPDATE ai_usage SET micros = 200000000 WHERE id = (SELECT id FROM ai_usage LIMIT 1)"); await page.reload(); await page.getByText('這個月的 Claude 額度用完了').waitFor(); if (SHOTS) { await page.getByText('這個月的 Claude 額度用完了').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${SHOTS}/額度用完.png` }) }
+  await page.locator('.fold > summary', { hasText: '許願清單' }).click()
   // 斷網照樣能改，連上後補送，只送一次
   await c.setOffline(true); await wish('看雪'); await page.getByText('個修改還沒傳上去').waitFor()
   await c.setOffline(false); await until(async () => (await row()).hopes.length === 4, '連上後沒有補送')

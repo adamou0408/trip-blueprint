@@ -1,17 +1,28 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { simulated, talk, type Turn } from '../core/chat'
+import type { Turn } from '../core/chat'
 import { askNext } from '../core/fill'
 import type { Trip } from '../core/types'
 import { Icon } from './art'
 import { useDraft } from './draft'
-import { aiCtx, clock, confirmAi, toast } from './store'
+import { askChat, brainOf, confirmAi, toast, useStore } from './store'
 import { Mic } from './voice'
 
 interface Line extends Turn { me: boolean; state?: 'done' | 'no' }
+/** 現在回答的是真的 Claude 還是模擬的，為什麼。 */
+const WHO = {
+  on: '真的 Claude。你說的和這趟的內容會送給它，同行的人的名字先換成代號',
+  near: '真的 Claude。這個月的額度快用完了，用完會先換成模擬的',
+  today: '你今天的 Claude 份量用完了，明天恢復。現在是模擬的，只認得幾種說法',
+  month: '這個月的 Claude 額度用完了，下個月 1 號恢復。現在是模擬的，只認得幾種說法',
+  down: '現在連不上 Claude，先用模擬的，只認得幾種說法',
+  off: '模擬的 AI，只認得幾種說法',
+} as const
 /** 對話只放在記憶體，關掉就沒了；決定要寫進行程才算數。 */
 const talks = new Map<string, Line[]>()
 
 export function Chat({ trip }: { trip: Trip }) {
+  useStore()
+  const brain = brainOf(trip)
   const [lines, setLines] = useState<Line[]>(talks.get(trip.id) ?? [])
   const [v, set] = useDraft(`${trip.id}/ai`)
   const [busy, setBusy] = useState(false)
@@ -23,7 +34,7 @@ export function Chat({ trip }: { trip: Trip }) {
     if (!text.trim() || busy) return
     const asked = [...lines, { me: true, text: text.trim() }]
     put(asked); set(''); setBusy(true)
-    try { put([...asked, { me: false, ...(await talk(trip, text, simulated, aiCtx(), clock(trip).at)) }]) } catch { put(asked); set(text); toast('沒有回答出來，再試一次') }
+    try { put([...asked, { me: false, ...(await askChat(trip, text, lines)) }]) } catch { put(asked); set(text); toast('沒有回答出來，再試一次') }
     setBusy(false)
   }
   const mark = (i: number, state: Line['state']) => put(lines.map((l, n) => (n === i ? { ...l, state } : l)))
@@ -35,6 +46,6 @@ export function Chat({ trip }: { trip: Trip }) {
     </div>)}
       {ask && <div class="ai askone"><p>{ask.text}</p><div class="chips">{ask.hints.map((h) => <button key={h} onClick={() => void send(h)}>{h}</button>)}<button class="text" onClick={() => setSkip([...skip, ask.id])}>先跳過</button></div>{ask.id === 'when' && <input type="date" aria-label="回答出發日" onChange={(e) => e.currentTarget.value && void send(`${e.currentTarget.value} 出發`)} />}</div>}<div ref={end} /></div>}
     <form class="add" onSubmit={(e) => { e.preventDefault(); void send(v) }}><input aria-label="跟 AI 說" maxLength={2000} value={v} placeholder="四月去東京五天，兩大一小，預算十萬" onInput={(e) => set(e.currentTarget.value)} /><Mic label="用說的問 AI" onText={(x) => set((v + x).slice(0, 2000))} /><button aria-label="送出" disabled={busy}><Icon n="trip" /></button></form>
-    <p class="fine">模擬的 AI，只認得幾種說法</p>
+    <p class="fine" role="status">{busy && brain ? 'Claude 在想' : WHO[brain?.state ?? 'off']}</p>
   </section>
 }
