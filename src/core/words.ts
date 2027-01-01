@@ -8,7 +8,7 @@ export const SIMULATED: { what: string; now: string; real: string; /** 存到伺
   { what: '邀請家人', now: '在這支手機上切換身分', real: '存到雲端就能傳連結', local: true },
   { what: '分享連結', now: '只能在這裡預覽', real: '存到雲端就能傳連結', local: true },
   { what: '手機提醒', now: '只畫出樣子', real: '真的通知' },
-  { what: '登入、換手機', now: '只存在這支手機', real: '登入後到處都能開' },
+  { what: '登入、換手機', now: '只存在這支手機', real: '存到雲端就能用號碼接上另一台；正式登入之後再做', local: true },
   { what: '各國資料、節慶日期', now: '2027-01-01 的草稿', real: '定期重查' },
 ]
 export const WISH_WORD = { food: '美食小吃', city: '城市逛街', culture: '古蹟老街', nature: '山和湖', sea: '海邊', snow: '看雪滑雪', park: '遊樂園', animal: '看動物', spa: '溫泉放鬆' } as const
