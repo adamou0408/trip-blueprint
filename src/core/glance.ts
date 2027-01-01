@@ -1,5 +1,6 @@
 import { placeOf } from './places'
 import type { Shared } from './share'
+import type { Day } from './types'
 
 type Seen = Pick<Shared, 'party' | 'groups' | 'stops' | 'plan' | 'spots'>
 export interface Glance {
@@ -17,8 +18,18 @@ export interface Glance {
 export const PACE = { 1: '輕鬆', 2: '剛好', 3: '很滿' } as const
 /** 第幾天在哪一站，0 開始。 */
 const stopOn = (x: Seen, day: number) => { let n = 0; for (const s of x.stops) { n += s.nights; if (day < n) return s.place } return x.stops.at(-1)?.place ?? 'taiwan' }
-/** 亮點配哪張圖：看名字，看不出來就用當地的風景。 */
-export const sceneFor = (name: string, place: string) => (/海|島|水族|竹筏|燈塔|浮潛/.test(name) ? 'sea' : /山|步道|湖/.test(name) ? 'peak' : /樂園|市集|博物|美術|科學|商店|夜景|百貨/.test(name) ? 'city' : placeOf(place).scene) as 'sea' | 'peak' | 'city'
+/** 一件事配哪張圖：看名字；看不出來就看那天的類型，再不然用當地的風景。 */
+export type ArtKind = 'fish' | 'market' | 'sunset' | 'light' | 'raft' | 'fort' | 'shrine' | 'museum' | 'plane' | 'train' | 'car' | 'sleep' | 'park' | 'make' | 'animal' | 'rides' | 'spa' | 'snow' | 'food' | 'mountain' | 'lake' | 'night' | 'canal' | 'place'
+const ART: [RegExp, ArtKind][] = [
+  [/鹿|動物|農場|牧場/, 'animal'], [/水族|鯨|海豚|浮潛|潛水/, 'fish'], [/樂園|遊樂|迪士尼|影城/, 'rides'], [/溫泉|泡湯/, 'spa'], [/滑雪|雪祭|玩雪/, 'snow'], [/竹筏|遊船|搭船/, 'raft'], [/燈塔|海岸/, 'light'], [/機場|飛/, 'plane'], [/步道|登山|健行|高山/, 'mountain'],
+  [/古堡|城堡|城跡/, 'fort'], [/神社|寺|廟|宮/, 'shrine'], [/美術|博物|科學館|展覽/, 'museum'], [/手作|體驗課|工藝/, 'make'], [/威尼斯|運河|水都/, 'canal'], [/夜景|煙火/, 'night'], [/夜市|市場|市集|老街|商店街/, 'market'], [/夕陽|海邊|海灘|沙灘|小島|海島/, 'sunset'], [/火車|高鐵|鐵路/, 'train'], [/開車|自駕|還車|領車/, 'car'],
+  [/公園|花園/, 'park'], [/湖|潭/, 'lake'], [/山/, 'mountain'], [/餐|吃|拉麵|小吃|美食/, 'food'],
+]
+export function artFor(name: string, kind?: Day['kind'], title = ''): ArtKind {
+  if (kind === 'rest') return 'sleep'
+  for (const t of [name, title]) { const hit = ART.find(([r]) => r.test(t)); if (hit) return hit[1] }
+  return kind === 'move' ? 'train' : 'place'
+}
 /** 別人的行程，一眼看出吸不吸引我。只整理行程裡有的，不加形容。 */
 export function glance(x: Seen): Glance {
   const dayOf = (name: string) => x.plan.findIndex((d) => d.title.includes(name) || d.items.some((i) => i.title.includes(name)))

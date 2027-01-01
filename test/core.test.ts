@@ -14,6 +14,8 @@ import { WISH_WORD } from '../src/core/words'
 import { glance } from '../src/core/glance'
 import { festivalCard, festivalOf, FESTIVALS } from '../src/core/festivals'
 import { nowOf } from '../src/core/road'
+import { moodOf, moodOfShared } from '../src/core/mood'
+import { routeMap } from '../src/core/routemap'
 import { copyShared, shareOf } from '../src/core/share'
 import { budget, statusOf } from '../src/core/status'
 import { openChecks } from '../src/core/template'
@@ -282,6 +284,26 @@ describe('分享', () => {
     expect(g.fit.map((f) => f.text)).toEqual(['帶長輩', '帶小孩'])
     expect(glance(shareOf(playExample('seaside', P), true))).toMatchObject({ abroad: false, pace: 3 })
     expect(shareOf(playExample('osaka', P), true).example).toBe(true); expect(copyShared(shareOf(playExample('osaka', P), true), P).example).toBe(false)
+  })
+  it('備註不帶出去；只說幾月、哪個節慶，不說哪一天', () => {
+    let x = run(createTrip({}, P), 'place.choose', { place: 'japan' })
+    x = run(run(x, 'stops.set', { stops: [{ place: 'japan', name: '京都', nights: 4 }] }), 'trip.setStart', { start: '2027-04-02' })
+    x = run(run(x, 'day.add', { kind: 'main', title: '賞櫻', note: '鑰匙在信箱' }), 'spot.add', { name: '寺院', note: '找阿姨拿票' })
+    const s2 = shareOf(x, true), all2 = JSON.stringify(s2)
+    expect(s2).toMatchObject({ month: 4, fest: 'sakura' }); expect(all2).not.toMatch(/鑰匙|阿姨|2027|04-02/); expect(copyShared(s2, P)).toMatchObject({ start: '', month: null })
+  })
+  it('畫面跟著地方和日期：節慶優先，其次季節，熱帶沒有四季', () => {
+    const at = (place: string, name: string, start: string) => moodOf(run(run(run(createTrip({}, P), 'place.choose', { place }), 'stops.set', { stops: [{ place, name, nights: 3 }] }), 'trip.setStart', { start }))
+    expect(at('japan', '京都', '2027-04-02')).toEqual({ kind: 'temple', look: 'sakura' }); expect(at('japan', '京都', '2027-08-20').look).toBe('summer')
+    expect(at('japan', '沖繩', '2027-12-20')).toEqual({ kind: 'sea', look: 'winter' }); expect(at('singapore', '新加坡', '2027-12-20').look).toBeUndefined()
+    expect(moodOfShared({ stops: [{ place: 'japan', name: '東京' }] }).look).toBeUndefined()
+  })
+  it('路線圖：找得到的城市才畫點，缺一站線就斷開，不猜位置', () => {
+    const S = (place: string, name: string) => ({ place, name })
+    const a = routeMap([S('italy', '威尼斯'), S('dolomites', '多洛米蒂'), S('italy', '米蘭')])!; expect([a.base, a.dots.length, a.legs.length, a.home]).toEqual(['europe', 3, 2, null])
+    const b = routeMap([S('japan', '東京'), S('japan', '沒聽過的村'), S('japan', '大阪')])!; expect([b.dots.map((d) => d.n), b.legs.length]).toEqual([['1', '3'], 0])
+    expect(routeMap([S('japan', '大阪')])!.home).not.toBeNull(); expect(routeMap([S('taiwan', '南部海邊')])).toMatchObject({ dots: [], area: '台灣' }); expect(routeMap([])).toBeNull()
+    for (const d of [...a.dots, ...b.dots, ...routeMap([S('japan', '東京'), S('usa', '紐約'), S('italy', '羅馬')])!.dots]) expect(d.x > 0 && d.x < 340 && d.y > 0 && d.y < 190).toBe(true)
   })
   it('可以不給看花費', () => { const x = shareOf(t, false); expect(x.cost).toBeNull(); expect(JSON.stringify(x)).not.toMatch(/"(move|stay|food|ticket)":\d/) })
   it('複製成自己的：日期和勾選都清空，記得一路的來源', () => {

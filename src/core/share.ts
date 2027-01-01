@@ -1,4 +1,6 @@
 import { createTrip, oldWish, type Ctx } from './actions'
+import { festivalOf } from './festivals'
+import { monthOf } from './mood'
 import { range } from './status'
 import { AGE_WORD } from './words'
 import type { CostKey, Day, Decision, Range, Spot, Stop, Trip, Wish } from './types'
@@ -8,6 +10,8 @@ export interface Shared {
   v: 1; id: string; /** 虛構的範例，不是真的有人走過 */ example?: boolean; /** 再往前的來源，最早的在前 */ from: { id: string; name: string }[]; name: string; wishes: Wish[]; groups: string[]
   party: { adult: number; elder: number; kid: number }
   stops: Omit<Stop, 'id'>[]
+  /** 幾月去的、碰上哪個節慶；哪一年哪一天不帶出去 */
+  month?: number | null; fest?: string
   plan: (Omit<Day, 'id' | 'items'> & { items: Omit<Day['items'][number], 'id' | 'fixed'>[] })[]
   spots: Omit<Spot, 'id' | 'from'>[]
   why: Pick<Decision, 'station' | 'choice' | 'rejected' | 'reason'>[]
@@ -29,12 +33,15 @@ export function shareOf(t: Trip, cost: boolean): Shared {
   const money = (c: Partial<Record<CostKey, number>>) => (cost ? c : {})
   const party = { adult: 0, elder: 0, kid: 0 }
   for (const m of t.members) party[m.age]++
-  const r = range(t)
+  const r = range(t), fest = festivalOf(t)
+  // 備註是寫給自己人看的，不帶出去；範例的備註是虛構的
+  const note = (x: string) => (t.example ? s(x) : '')
   return {
     v: 1, id: t.id, ...(t.example ? { example: true } : {}), from: (t.from ?? []).map((x) => ({ id: x.id, name: s(x.name) })), name: s(t.name), wishes: [...t.wishes], groups: [...t.groups], party,
     stops: t.stops.map((x) => ({ place: x.place, name: s(x.name), nights: x.nights })),
-    plan: t.plan.map((d) => ({ kind: d.kind, title: s(d.title), note: s(d.note), cost: money(d.cost), items: d.items.map((i) => ({ time: i.time, title: s(i.title), why: s(i.why), cost: money(i.cost), prep: i.prep.map(s), onDay: i.onDay.map(s), backup: s(i.backup) })) })),
-    spots: t.spots.map((x) => ({ name: s(x.name), type: x.type, kind: x.kind, rain: x.rain, note: s(x.note) })),
+    month: monthOf(t), ...(fest ? { fest: fest.id } : {}),
+    plan: t.plan.map((d) => ({ kind: d.kind, title: s(d.title), note: note(d.note), cost: money(d.cost), items: d.items.map((i) => ({ time: i.time, title: s(i.title), why: s(i.why), cost: money(i.cost), prep: i.prep.map(s), onDay: i.onDay.map(s), backup: s(i.backup) })) })),
+    spots: t.spots.map((x) => ({ name: s(x.name), type: x.type, kind: x.kind, rain: x.rain, note: note(x.note) })),
     why: t.decisions.map((d) => ({ station: d.station, choice: s(d.choice), rejected: s(d.rejected), reason: s(d.reason) })),
     cost: cost && r[1] ? r : null,
   }
