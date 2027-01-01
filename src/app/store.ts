@@ -7,6 +7,7 @@ import { sortDrafts } from '../core/sort'
 import { type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
+import { fieldsOf, ownScreen } from '../core/spec'
 import { moodOf } from '../core/mood'
 import { copyShared, shareOf, type Shared } from '../core/share'
 import { dropDrafts } from './draft'
@@ -67,7 +68,8 @@ export function act(name: string, input: unknown = {}): boolean {
     const c = ctx(seed), seen = seenOf(t, c.actor.id)
     const r = execute(t, name, input, c)
     if (r.trip !== t) { set({ trips: state.trips.map((x) => (x.id === t.id ? r.trip : x)) }); cloud.push(t.id, { name, input, seed, seen }) }
-    if (r.trip !== t) savedNow(r.trip)
+    // AI 填草稿還不算數，不用說存好了
+    if (r.trip !== t && name !== 'draft.submit') savedNow(r.trip)
     // 假裝旅途中：做完一件，時間跳到下一件之前
     if (name === 'item.mark' && state.clock?.trip === t.id) setClock(r.trip, Math.round((Date.parse(state.clock.at.slice(0, 10)) - Date.parse(t.start)) / 864e5) + 1)
     return true
@@ -120,6 +122,15 @@ export async function askChat(t: Trip, text: string, before: { me: boolean; text
 export async function fillAi(t: Trip, field?: string) {
   if (!isReal(brainOf(t))) return askAi(t)
   try { const b = await cloud.lookUp(t.id, field); setBrain(t.id, b); if (b.note) toast(b.note) } catch (e) { sorry(e) }
+}
+/** 走到哪一步，那一步還空著的先填成草稿。同一格只主動填一次，人不要就不再塞。交通住宿在自己的畫面找。 */
+const offered = new Set<string>()
+export function fillStep(t: Trip, id: string) {
+  // 真的 Claude 在的時候不先放示範的，不然那一格會被當成填好了；要花錢的查詢只有人按了才送
+  if (isReal(brainOf(t)) || (state.ai && cloud.linked(t.id) && state.brain?.trip !== t.id)) return
+  const at = new Map(fieldsOf(t).map((f) => [f.id, f.station as string])), list = fillDrafts(t).filter((d) => at.get(d.field) === id && !ownScreen(d.field) && !offered.has(`${t.id}/${d.field}`))
+  list.forEach((d) => offered.add(`${t.id}/${d.field}`))
+  if (list.length) act('draft.submit', { drafts: list })
 }
 /** 丟進來的東西整理成草稿。回傳整理出幾份；真的 AI 一樣從 MCP 交進來。 */
 export const sortAi = (): number => { const drafts = sortDrafts(cur()); return drafts.length && act('draft.submit', { drafts }) ? drafts.length : 0 }

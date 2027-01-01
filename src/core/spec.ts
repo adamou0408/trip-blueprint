@@ -83,8 +83,10 @@ export function fieldsOf(t: Trip): Field[] {
 }
 const drafted = (t: Trip, id: string) => t.drafts.some((d) => d.field === sortField(id))
 const wishOk = (c: Call, from: string) => { const i = input(c), s = String(i.text ?? '').trim(); return (i.from ?? '') === from && !!s && s.length <= 60 && !s.includes('\n') && !urlIn(s) && !i.shot }
+/** 有自己的畫面、自己的按鈕，走到那一步時不自動塞草稿，也不算那一步還沒做。 */
+export const ownScreen = (field: string) => /^(offer:|meal:|sort:|wishes$)/.test(field)
 /** 比較中和決定要去的地方，才需要細查。 */
-const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])]
+const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])].filter((p) => p !== 'other')
 const gaps = (t: Trip, place: string) => unknownOf(placeOf(place), {}, { t, range: null, cheapest: 0 }).filter((k) => k !== 'budget')
 export const factName = (key: string): { name: string; monthly?: true } | null => (CARES.includes(key as Care) ? CARE[key as Care] : null)
 /** 大概要幾個景點才排得滿。 */

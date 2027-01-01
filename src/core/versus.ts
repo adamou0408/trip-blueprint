@@ -1,4 +1,4 @@
-import { CARE, climateOf, concerns, factOf, festivalsMet, flagsOf, hoursApart, look, unknownOf, type CareTrip } from './cares'
+import { alertOf, CARE, climateOf, concerns, factOf, festivalsMet, flagsOf, hoursApart, look, SAFETY_CHECKED_AT, unknownOf, type CareTrip } from './cares'
 import { knownEntry, HOME_PASSPORT } from './entry'
 import type { Candidate } from './estimate'
 import { kmOf, PLACES_CHECKED_AT } from './places'
@@ -56,7 +56,7 @@ export function versus(t: Trip, list: Candidate[], set: CareSet): Versus {
     { id: 'rule', name: '麻煩的事', icon: 'shield', rows: [
       row('visa', '簽證', 'high', (c) => { const p = c.place, k = (t.passport ?? HOME_PASSPORT) === HOME_PASSPORT ? knownEntry(p.id) : null; return p.id === 'taiwan' ? cell('不用', { v: 1 }) : k ? cell(p.entry === 'apply' ? '要先辦' : '免簽', { full: [k.rule.visa, k.rule.stay, k.rule.todo].filter(Boolean).join('；'), v: p.entry === 'apply' ? 0 : 1, warn: p.entry === 'apply', ...(k.sources[0] ? { src: k.sources[0] } : {}), basis: '' }) : { ...UNKNOWN, full: '沒找到官方規定' } }),
       ...relevant(['passport']).map((k) => care(k)),
-      row('alert', '外交部警示', 'high', ({ place: p }) => cell({ home: '本國', grey: '灰色', yellow: '黃色', orange: '橙色' }[p.safety], { full: p.safetyNote, v: { home: 3, grey: 3, yellow: 1, orange: 0 }[p.safety], warn: p.safety === 'yellow' || p.safety === 'orange' })),
+      row('alert', '官方警示', 'high', ({ place: p }) => { const a = alertOf(p.id), s = a?.sources[0]; return cell({ home: '本國', grey: '灰色', yellow: '黃色', orange: '橙色' }[p.safety], { note: a?.region ?? '', full: [a ? `${a.by}：${p.safetyNote}` : p.safetyNote, a?.region].filter(Boolean).join('，'), v: { home: 3, grey: 3, yellow: 1, orange: 0 }[p.safety], warn: p.safety === 'yellow' || p.safety === 'orange', ...(s ? { src: { title: s[0], url: s[1], checkedAt: SAFETY_CHECKED_AT }, basis: '' } : {}) }) }),
       ...relevant(['crime', 'medicine']).map((k) => care(k)),
       row('lights', '黃燈', 'low', (c) => { const f = flagsOf(c.place, set, kase(c)).filter((x) => x.state === 'yes'), u = unknownOf(c.place, set, kase(c)).length; return cell(`${f.length} 件`, { note: u ? `${u} 件沒資料` : '', full: f.map((x) => `${CARE[x.care].name}：${x.text}`).join('\n') || '目前沒有', v: f.length, warn: f.length > 0, basis: u ? `另外 ${u} 件還沒有資料，不代表沒事` : '' }) }),
     ] },
