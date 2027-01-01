@@ -1,7 +1,8 @@
+import type { Call } from '../core/actions'
 import type { Trip } from '../core/types'
 
 /** 先改畫面，再依序送到伺服器；沒網路時排隊，連上後補送。 */
-export interface Pending { name: string; input: unknown; seed: string }
+export type Pending = { name: string; input: unknown; seed: string } | { calls: Call[]; version: number; seed: string }
 interface Link { token: string; pending: Pending[] }
 interface Hooks { ready(open: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void }
 export class Refused extends Error { constructor(public status: number, message: string) { super(message) } }
@@ -47,7 +48,7 @@ async function flush(id: string, refresh = false) {
   try {
     let latest: Trip | undefined
     while (l.pending[0]) {
-      try { latest = (await api('POST', `/trips/${id}/actions`, { body: l.pending[0], headers: auth(l) })).trip ?? latest }
+      try { latest = (await api('POST', `/trips/${id}/${'calls' in l.pending[0] ? 'confirm' : 'actions'}`, { body: l.pending[0], headers: auth(l) })).trip ?? latest }
       catch (e) {
         if (!(e instanceof Refused)) throw e
         // 伺服器不接受：拿掉這一個，畫面回到伺服器的樣子

@@ -37,6 +37,8 @@ try {
   // 剛加的東西馬上再改，編號要對得上
   await wish('吃冰'); await page.locator('.hope summary', { hasText: '吃冰' }).click(); await page.locator('.hope[open]').getByRole('button', { name: '一定要' }).click()
   await until(() => row().hopes.find((h) => h.text === '吃冰')?.level === 'must', '連續修改沒有對上')
+  await page.getByLabel('跟 AI 說').fill('改成七天'); await btn('送出').click(); await btn('對，放進去').click()
+  await until(() => row().days === 7, 'AI 的提案沒有存到伺服器')
   // 斷網照樣能改，連上後補送，只送一次
   await c.setOffline(true); await wish('看雪'); await page.getByText('個修改還沒傳上去').waitFor()
   await c.setOffline(false); await until(() => row().hopes.length === 4, '連上後沒有補送')

@@ -9,6 +9,7 @@ import type { StationId, Trip } from '../core/types'
 import { Icon, Scene } from './art'
 import { Hopes } from './hopes'
 import { Book, Daily, Gate, Money, Needs, Pick, Ready, Route, Sights } from './stations'
+import { Chat } from './chat'
 import { code, setCode } from './cloud'
 import { act, deleteTrip, exportTrip, newTrip, openExample, openTrip, query, setRole, useStore } from './store'
 import { AddLine, Card } from './ui'
@@ -37,7 +38,7 @@ function RouteMap({ trip, next, go }: { trip: Trip; next?: StationId; go: (s: St
     </div>
   )
 }
-/** 第一輪沒有 AI：這幾個問題直接查資料回答，第二輪的對話也會用同一組查詢。 */
+/** 不用 AI 也能問：直接查資料回答，和對話用同一組查詢。 */
 function Ask({ trip, go }: { trip: Trip; go: (s: StationId) => void }) {
   const [q, setQ] = useState('')
   const s = query<Status>(trip, 'trip.status')
@@ -59,6 +60,7 @@ function TripHome({ trip, go, edit }: { trip: Trip; go: (s: StationId) => void; 
     <header class="hero"><Scene kind={sceneOf(trip)} seed={trip.stops[0]?.place ?? ''} /><Ring done={s.done} total={s.total} />
       <div><input class="title" aria-label="旅行名稱" disabled={!edit} maxLength={60} value={trip.name} onChange={(e) => act('trip.rename', { name: e.currentTarget.value.trim() || trip.name })} /><p>{trip.stops[0] ? trip.stops.map((x) => x.name).join(' → ') : '還沒選地方'}，{trip.days} 天，{trip.members.length} 人{trip.example && '（虛構範例）'}</p></div></header>
     {s.next ? <button class="primary wide big" onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : ''}{s.next.name}<Icon n="next" /></button> : <p class="finished"><Icon n="check" size={28} />可以出門了</p>}
+    <Chat trip={trip} />
     <Ask trip={trip} go={go} />
     <Hopes trip={trip} edit={edit} />
     <RouteMap trip={trip} next={s.next?.id} go={go} />

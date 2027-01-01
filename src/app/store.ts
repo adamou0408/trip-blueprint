@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ActionError, createTrip, execute, type Ctx } from '../core/actions'
+import { ActionError, confirm, createTrip, execute, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
 import { dropShots, sweepShots } from './shots'
 import { ids, newSeed } from '../core/ids'
@@ -56,6 +56,19 @@ export function act(name: string, input: unknown = {}): boolean {
     return false
   }
 }
+export const aiCtx = (seed?: string): Ctx => ({ ...ctx(seed), via: 'ai' })
+/** 人看過 AI 的提案後按下確認，整批一起寫入。 */
+export function confirmAi(p: Preview): boolean {
+  const t = state.trips.find((x) => x.id === state.current)
+  if (!t) return false
+  const seed = newSeed()
+  try {
+    const next = confirm(t, p, aiCtx(seed))
+    set({ trips: state.trips.map((x) => (x.id === t.id ? next : x)) })
+    cloud.push(t.id, { calls: p.calls, version: p.version, seed })
+    return true
+  } catch (e) { if (!(e instanceof ActionError)) throw e; toast(e.message); return false }
+}
 export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(t, name, input, ctx()).result as T
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
 export async function newTrip() {
@@ -92,7 +105,7 @@ cloud.start({
   refused: toast,
   merge(server, pending) {
     let t = server
-    for (const p of pending) { try { t = execute(t, p.name, p.input, { ...ctx(p.seed), ...actorOf(t) }).trip } catch { /* 伺服器會再判斷一次 */ } }
+    for (const p of pending) { const c = { ...ctx(p.seed), ...actorOf(t) }; try { t = 'calls' in p ? confirm(t, { calls: p.calls, version: t.version, summaries: [], changes: [] }, { ...c, via: 'ai' }) : execute(t, p.name, p.input, c).trip } catch { /* 伺服器會再判斷一次 */ } }
     set({ trips: state.trips.map((x) => (x.id === t.id ? t : x)) })
   },
 })

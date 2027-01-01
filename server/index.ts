@@ -1,5 +1,5 @@
 import { ids } from '../src/core/ids'
-import { ActionError, createTrip, execute, type Actor, type Ctx } from '../src/core/actions'
+import { ActionError, confirm, createTrip, execute, type Call, type Actor, type Ctx } from '../src/core/actions'
 import type { LogEntry, Role, Trip } from '../src/core/types'
 
 /** 只用到 D1 的這幾個方法，測試時可以換成本機的 SQLite。 */
@@ -52,20 +52,23 @@ async function create(req: Request, env: Env) {
   return json({ trip, token }, 201)
 }
 /** 執行一個功能。別人剛好同時改，就用最新的行程再試。 */
-async function act(req: Request, env: Env, id: string) {
-  const { name, input, seed } = await body(req)
+async function act(req: Request, env: Env, id: string, ai: boolean) {
+  const { name, input, seed, calls, version } = await body(req)
   if (seed !== undefined && !(typeof seed === 'string' && /^[a-z0-9]{12,20}$/.test(seed))) throw new Http(400, 'invalid', '內容格式不對')
-  if (typeof name !== 'string') throw new Http(400, 'invalid', '沒有說要做什麼')
+  if (ai && !(Number.isInteger(version) && Array.isArray(calls) && calls.length > 0 && calls.length <= 20 && calls.every((c) => typeof c?.name === 'string'))) throw new Http(400, 'invalid', '內容格式不對')
+  if (!ai && typeof name !== 'string') throw new Http(400, 'invalid', '沒有說要做什麼')
   for (let tries = 0; ; tries++) {
     const { actor, trip } = await enter(req, env, id)
     if (seed && trip.log.some((l) => l.id.startsWith(`${seed}-`))) return json({ result: null, version: trip.version, trip })
-    const r = execute(trip, name, input, ctx(actor, seed as string | undefined))
-    if (r.trip === trip) return json({ result: r.result, version: trip.version })
-    const entry = r.trip.log.at(-1)!
+    const c = ctx(actor, seed as string | undefined)
+    // AI 的提案由人確認過才會送到這裡；行程在那之後變了，就要重看
+    const r = ai ? { trip: confirm(trip, { calls: calls as Call[], version: version as number, summaries: [], changes: [] }, { ...c, via: 'ai' }), result: null } : execute(trip, name as string, input, c)
+    if (r.trip.version === trip.version) return json({ result: r.result, version: trip.version })
+    const added = r.trip.log.slice(trip.log.length)
     try {
       await env.DB.batch([
-        env.DB.prepare('INSERT INTO trip_log (trip_id, version, entry) VALUES (?, ?, ?)').bind(id, r.trip.version, JSON.stringify(entry)),
-        env.DB.prepare('UPDATE trips SET version = ?, data = ?, updated_at = ? WHERE id = ? AND version = ?').bind(r.trip.version, bare(r.trip), entry.at, id, trip.version),
+        ...added.map((e, i) => env.DB.prepare('INSERT INTO trip_log (trip_id, version, entry) VALUES (?, ?, ?)').bind(id, trip.version + 1 + i, JSON.stringify(e))),
+        env.DB.prepare('UPDATE trips SET version = ?, data = ?, updated_at = ? WHERE id = ? AND version = ?').bind(r.trip.version, bare(r.trip), added.at(-1)!.at, id, trip.version),
       ])
     } catch (e) {
       if (!/UNIQUE|PRIMARY KEY/i.test(String(e))) throw e
@@ -88,10 +91,10 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   try {
     if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
-    const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions)?$/)
+    const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
     if (m && !m[2] && req.method === 'GET') return json({ trip: (await enter(req, env, m[1]!)).trip })
     if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)
-    if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!)
+    if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!, m[2] === '/confirm')
     if (path.startsWith('/api/')) throw new Http(404, 'not_found', '沒有這個功能')
     return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 })
   } catch (e) {

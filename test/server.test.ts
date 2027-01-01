@@ -61,6 +61,16 @@ describe('伺服器', () => {
     expect((await trip()).hopes).toHaveLength(1); expect((await trip()).version).toBe(2)
     expect((await call('POST', `/api/trips/${id}/actions`, { ...body, seed: '%' }, auth())).status).toBe(400)
   })
+  it('確認 AI 的提案：整批寫入並標明是 AI，行程變過就要重看', async () => {
+    const send = (calls: unknown, version: number) => call('POST', `/api/trips/${id}/confirm`, { calls, version }, auth())
+    const calls = [{ name: 'trip.setBasics', input: { days: 4 } }, { name: 'hope.add', input: { text: '看海' } }]
+    expect((await send(calls, 1)).data.version).toBe(3)
+    expect((await trip()).log.slice(-2).map((l: any) => l.via)).toEqual(['ai', 'ai'])
+    expect((await send(calls, 1)).status).toBe(409)
+    expect((await send([...calls, { name: 'item.remove', input: { id: 'x' } }], 3)).status).toBe(400)
+    expect((await send([{ name: 'trip.export', input: {} }], 3)).status).toBe(404)
+    expect((await trip()).version).toBe(3)
+  })
   it('刪除整趟，紀錄和鑰匙一起刪，家人不能刪', async () => {
     const t = 'f'.repeat(40), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
     sql.prepare('INSERT INTO access VALUES (?, ?, ?, ?, ?, ?)').run(h, id, 'm2', '家人', 'companion', '')
