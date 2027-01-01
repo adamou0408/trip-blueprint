@@ -1,5 +1,6 @@
 import { ActionError, execute, preview, type Ctx, type Preview } from './actions'
 import type { Candidate } from './estimate'
+import { fill, N, num, trad } from './fill'
 import { PLACES } from './places'
 import type { Node } from './overview'
 import type { Now } from './road'
@@ -23,21 +24,17 @@ export async function talk(trip: Trip, text: string, brain: Brain, ctx: Ctx, at 
   }
 }
 
-const TRAD: Record<string, string> = { 轻: '輕', 松: '鬆', 长: '長', 辈: '輩', 预: '預', 钱: '錢', 还: '還', 状: '狀', 况: '況', 现: '現', 确: '確', 认: '認', 费: '費', 较: '較', 过: '過', 么: '麼', 两: '兩', 国: '國', 个: '個', 点: '點', 变: '變', 议: '議', 须: '須', 湾: '灣', 韩: '韓', 门: '門' }
-const N = '(\\d{1,2}|[一二兩三四五六七八九十]{1,3})'
-const num = (s: string) => {
-  if (/^\d/.test(s)) return +s
-  const d = (c?: string) => (c ? '一二三四五六七八九'.indexOf(c === '兩' ? '二' : c) + 1 : 0)
-  const [a, b] = s.split('十')
-  return s.includes('十') ? (a ? d(a) : 1) * 10 + d(b) : d(s)
-}
 const yuan = (n: number) => n.toLocaleString('en-US')
 
 /** 模擬的 AI：只認得幾種說法，不連外、不花錢。 */
 export const simulated: Brain = {
   simulated: true,
   async reply(raw, ask, trip, at) {
-    const t = [...raw.trim()].map((c) => TRAD[c] ?? c).join('')
+    const t = trad(raw.trim())
+    // 一段話裡有好幾件事：一次全部聽完，一起確認
+    const got = fill(raw, trip, at), asks = /[?？嗎]|多少|什麼|如何|怎麼/.test(t)
+    const said = (x: typeof got): Reply => ({ text: [x.calls.length > 1 ? `聽到 ${x.calls.length} 件事，對嗎？` : x.calls.length ? '我聽到的是這樣，對嗎？' : '', ...x.notes].filter(Boolean).join('\n'), ...(x.calls.length ? { calls: x.calls } : {}) })
+    if (got.calls.length && !asks) return said(got)
     const nth = t.match(new RegExp(`第\\s*${N}\\s*天`))
     if (nth) {
       const n = num(nth[1]!)
@@ -63,23 +60,15 @@ export const simulated: Brain = {
       return { text: o.map((n) => `${n.title}：${n.value}${n.note ? `，${n.note}` : ''}${!all && n.lines.length && n.id !== 'steps' ? `（${n.lines.slice(0, 3).map((l) => l.text).join('；')}）` : ''}`).join('\n') }
     }
     const place = PLACES.find((p) => t.includes(p.name))
-    if (/去哪|比較|推薦/.test(t) && !place) {
+    if (/去哪|比較|推薦|還沒決定/.test(t) && !place) {
       const c = ask<Candidate[]>('places.compare').slice(0, 3)
       return { text: `依這次的人和天數，先看這三個：${c.map((x) => `${x.place.name}${x.range ? `（${yuan(x.range[0])} 到 ${yuan(x.range[1])} 元）` : '（先不估）'}`).join('、')}。` }
     }
-    const input: Record<string, number> = {}
-    const days = t.match(new RegExp(`${N}\\s*天`))
-    if (days) input.days = num(days[1]!)
-    for (const [k, w] of [['adult', '大人?'], ['elder', '(?:長輩|老人)'], ['kid', '(?:小孩|孩子|小(?!時))']] as const) { const m = t.match(new RegExp(`${N}\\s*[個位]?\\s*${w}`)); if (m) input[k] = num(m[1]!) }
-    const calls: Call[] = Object.keys(input).length ? [{ name: 'trip.setBasics', input }] : []
-    if (place && /就去|決定/.test(t)) calls.push({ name: 'place.choose', input: { place: place.id, reason: raw.trim().slice(0, 200) } })
-    else if (place && !trip.stops.length && !trip.shortlist.includes(place.id)) {
-      if (trip.shortlist.length === 3) return { text: '候選已經有三個，先拿掉一個。' }
-      calls.push({ name: 'place.shortlist', input: { places: [...trip.shortlist, place.id] } })
-    }
+    if (got.calls.length || got.notes.length) return said(got)
     const wish = raw.trim().match(/(?:一定要|必[須须]|想要?|希望).+/)?.[0]
-    if (!calls.length && (wish || /https?:\/\//.test(raw))) calls.push({ name: 'hope.add', input: { text: (wish && !/https?:\/\//.test(raw) ? wish.replace(/^(?:一定要|必[須须]|想要?|希望)/, '') : raw.trim()).slice(0, 2000), level: /一定要|必[須须]/.test(raw) ? 'must' : 'want' } })
+    const calls: Call[] = []
+    if ((wish || /https?:\/\//.test(raw))) calls.push({ name: 'hope.add', input: { text: (wish && !/https?:\/\//.test(raw) ? wish.replace(/^(?:一定要|必[須须]|想要?|希望)/, '') : raw.trim()).slice(0, 2000), level: /一定要|必[須须]/.test(raw) ? 'must' : 'want' } })
     if (calls.length) return { text: '我聽到的是這樣，對嗎？', calls }
-    return { text: '這句我還不會。可以試試「五天，兩大一小」「一定要看海」「第二天改輕鬆」「還缺什麼、花多少」。' }
+    return { text: '這句我還不會。可以一次說完「四月二號去東京和京都，五天，兩大一小，預算十萬」，或是「一定要看海」「第二天改輕鬆」「還缺什麼、花多少」。' }
   },
 }

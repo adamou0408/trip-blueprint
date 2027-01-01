@@ -3,6 +3,7 @@ import { pickOf } from '../core/best'
 import type { Range } from '../core/types'
 import { Icon } from './art'
 import { span } from './ui'
+import './best.css'
 
 const KNOWN: Record<Mark['known'], string> = { checked: '查到的', rule: '', estimate: '估計', none: '沒查到' }
 const mins = (r: Range) => { const f = (n: number) => (n >= 90 ? `${+(n / 60).toFixed(1)} 小時` : `${Math.round(n)} 分`); return f(r[0]) === f(r[1]) ? f(r[0]) : `${f(r[0])}到${f(r[1])}` }
