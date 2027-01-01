@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import { climateOf } from '../core/cares'
 import type { Plan, Why } from '../core/planb'
 import type { Trip } from '../core/types'
+import { farOff } from '../core/wide'
 import { isWet, WEATHER_BY, type Sky } from '../core/weather'
 import { Icon } from './art'
 import type { SkyNow } from './sky'
@@ -17,7 +18,8 @@ export function WeatherChip({ sky }: { sky: SkyNow }) {
   if (sky.state === 'wait') return <span class="sky none">查天氣…</span>
   if (sky.state === 'off') return <span class="sky none"><Icon n="cloud" size={20} />現在查不到天氣</span>
   if (sky.state === 'lost') return <span class="skybox"><span class="sky none"><Icon n="cloud" size={20} />沒查天氣</span><small>「{sky.ask!.name}」在哪個城市？</small></span>
-  const c = sky.state === 'far' && sky.ask ? climateOf(sky.ask.place, +sky.ask.date.slice(5, 7)) : null
+  // 離查過的主要城市太遠（沖繩不是東京），就不拿整國的平均來充數
+  const c = sky.state === 'far' && sky.ask && !farOff({ id: '', nights: 1, place: sky.ask.place, name: sky.ask.name, at: sky.ask.at }) ? climateOf(sky.ask.place, +sky.ask.date.slice(5, 7)) : null
   return <span class="skybox"><span class="sky none">{sky.state === 'past' ? '過去的日子沒有預報' : '還沒有預報'}</span>{c && <small>往年 {c.month} 月 {c.low}–{c.high}°（{c.city.split('，')[0]}）</small>}</span>
 }
 
