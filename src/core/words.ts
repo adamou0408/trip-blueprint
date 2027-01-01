@@ -4,6 +4,7 @@ export const SIMULATED: { what: string; now: string; real: string; /** 存到伺
   { what: 'AI 對話', now: '只認得幾種說法', real: 'Claude' },
   { what: 'AI 先填草稿', now: '入境規定是查好的，景點借用範例，行程照規則排', real: 'Claude 上網查' },
   { what: '交通和住宿的選項', now: '示範的名字和價格，不算進花費', real: 'Claude 上網查，附來源' },
+  { what: '每一餐的店', now: '虛構的店名和價格，不算進花費；評價點出去看', real: 'Claude 上網查，附來源' },
   { what: '天氣', now: '編出來的', real: '氣象資料' },
   { what: '邀請家人', now: '在這支手機上切換身分', real: '存到雲端就能傳連結', local: true },
   { what: '分享連結', now: '只能在這裡預覽', real: '存到雲端就能傳連結', local: true },
