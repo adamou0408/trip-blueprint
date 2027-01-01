@@ -59,9 +59,10 @@ function kmFrom(t: Trip, m: Meal, o: EatIn): number | null {
 const low = (o: EatIn) => o.price?.[0] ?? null
 function lookAt(t: Trip, m: Meal, d: Diners, o: EatIn, all: EatIn[]): Look {
   const r: Look = { no: [], ask: [], missing: [], plus: [], cost: {} }, put = (k: string, n: number, text: string) => { if (n > 0) r.cost[k] = { n, text } }
-  for (const a of d.avoid) { const v = o.avoid[a]; if (v === 'no') r.no.push(`避不開${a}`); else if (v === 'yes') r.plus.push(`能避開${a}`); else { r.ask.push(`能不能避開${a}`); put(`a-${a}`, 5, `${a}能不能避開，沒查到`) } }
+  // 查到能避開的一定排在沒查到的前面，再近再便宜都一樣
+  for (const a of d.avoid) { const v = o.avoid[a]; if (v === 'no') r.no.push(`避不開${a}`); else if (v === 'yes') r.plus.push(`能避開${a}`); else { r.ask.push(`能不能避開${a}`); put(`a-${a}`, 60, `${a}能不能避開，沒查到`) } }
   if (d.vague) r.ask.push('過敏的東西能不能避開')
-  if (d.veg) { if (o.veg === 'no') r.no.push('沒有素食'); else if (o.veg === 'yes') r.plus.push('有素食'); else { r.ask.push('有沒有素食'); put('veg', 4, '有沒有素食，沒查到') } }
+  if (d.veg) { if (o.veg === 'no') r.no.push('沒有素食'); else if (o.veg === 'yes') r.plus.push('有素食'); else { r.ask.push('有沒有素食'); put('veg', 30, '有沒有素食，沒查到') } }
   if (m.week !== null && o.closed?.includes(m.week)) r.no.push(`星期${WEEK[m.week]}沒開`)
   if (o.hours && !openAt(o.hours, m.item.time)) r.no.push(`${m.item.time} 沒開`)
   else if (!o.hours || (m.week !== null && !o.closed)) { r.missing.push('營業時間'); put('open', 1, '營業時間沒查到') }
