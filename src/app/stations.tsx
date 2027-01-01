@@ -20,6 +20,7 @@ import { Discuss, openTalks } from './discuss'
 import { WorldMap } from './map'
 import { Breakdown, Split } from './money'
 import { Slots } from './book'
+import { Around } from './rides'
 import { MealHint, MealPick, Meals } from './eat'
 import { act, myId, query, toast, useStore } from './store'
 import { AddLine, Bar, Card, Checks, COST_COLOR, Fold, guess, mapsLink, span, Stepper, wan } from './ui'
@@ -238,6 +239,7 @@ export function Book({ trip, edit }: P) {
   const [d, setD] = useState('')
   return <>
     <Slots trip={trip} edit={edit} />
+    <Around trip={trip} edit={edit} />
     <Fold title="直接填總額" icon="coin">{(['move', 'stay', 'food', 'wear', 'ticket', 'other'] as CostKey[]).map((k) => <CostForm key={k} trip={trip} edit={edit} k={k} />)}</Fold>
     <Money trip={trip} edit={edit} />
     <Card title="期限" icon="bell">

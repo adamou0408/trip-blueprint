@@ -14,6 +14,8 @@ export interface Option {
   no: string
   /** 全部的人、台幣；沒有資料是 null，不猜 */
   price: Range | null
+  /** 這個金額是多久的，例如一天；沒寫就是全部 */
+  per?: string | undefined
   /** 選這個大概省多少；沒有資料就不寫 */
   save?: Range | null | undefined
   /** 大概幾分鐘；沒有資料是 null */

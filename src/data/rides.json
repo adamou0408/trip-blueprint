@@ -1,0 +1,59 @@
+{
+  "checkedAt": "2027-01-01",
+  "metro": {
+    "title": "維基百科：有地鐵的城市",
+    "url": "https://en.wikipedia.org/wiki/List_of_metro_systems",
+    "cities": {
+      "taiwan": ["台北", "松山", "板橋", "台中", "高雄"],
+      "japan": ["東京", "大阪", "京都", "福岡", "札幌", "名古屋", "神戶", "廣島", "仙台"],
+      "korea": ["首爾", "釜山", "大邱"],
+      "hongkong": ["香港"],
+      "macau": ["澳門"],
+      "thailand": ["曼谷"],
+      "vietnam": ["河內", "胡志明市"],
+      "singapore": ["新加坡"],
+      "malaysia": ["吉隆坡"],
+      "italy": ["羅馬", "米蘭", "拿坡里"],
+      "dolomites": [],
+      "switzerland": [],
+      "usa": ["洛杉磯", "舊金山", "紐約", "波士頓", "芝加哥", "夏威夷"],
+      "canada": ["溫哥華", "多倫多", "蒙特婁"]
+    }
+  },
+  "style": {
+    "note": "判斷，不是查來的：car 景點分散，foot 走路就到，rail 靠火車和山區巴士。沒列的當一般城市",
+    "car": ["沖繩", "石垣島", "墾丁", "台東", "花蓮", "宜蘭", "澎湖", "富士山河口湖", "濟州島", "普吉島", "蘇梅島", "蘭卡威", "富國島", "清萊", "西西里", "洛杉磯", "夏威夷", "聖地牙哥", "奧蘭多", "班夫", "黃刀鎮", "多洛米蒂", "科爾蒂納", "奧蒂塞伊"],
+    "foot": ["威尼斯", "五漁村", "會安", "長洲", "佛羅倫斯", "比薩", "維洛納", "馬六甲", "策馬特", "高山"],
+    "rail": ["琉森", "因特拉肯", "格林德瓦", "蘇黎世", "伯恩", "巴塞爾", "日內瓦", "聖莫里茲", "箱根"]
+  },
+  "nocar": ["威尼斯", "五漁村", "策馬特"],
+  "norail": ["墾丁", "日月潭", "澎湖", "石垣島", "沖繩", "多洛米蒂", "科爾蒂納", "奧蒂塞伊", "會安", "班夫", "黃刀鎮", "濟州島", "普吉島", "蘇梅島", "蘭卡威", "富國島", "夏威夷", "長洲"],
+  "sea": ["澎湖", "石垣島", "沖繩", "濟州島", "蘇梅島", "蘭卡威", "富國島", "亞庇", "夏威夷", "長洲"],
+  "fast": ["taiwan", "japan", "korea", "italy"],
+  "licence": {
+    "taiwan": { "ok": true, "text": "台灣駕照就能開" },
+    "japan": { "ok": true, "text": "要先辦駕照的日文譯本", "title": "東京警視廳：台灣駕照", "url": "https://www.keishicho.metro.tokyo.lg.jp/multilingual/other/taiwanese/index.files/gaikokumenkyo_taiwan.pdf" },
+    "korea": { "ok": true, "text": "要先辦國際駕照", "thb": true },
+    "hongkong": { "ok": true, "text": "要先辦國際駕照", "thb": true },
+    "macau": { "ok": true, "text": "停留 14 天內能開，要帶國際駕照", "thb": true },
+    "singapore": { "ok": true, "text": "國際駕照和台灣駕照都要帶", "thb": true },
+    "malaysia": { "ok": true, "text": "要先辦國際駕照", "thb": true },
+    "vietnam": { "ok": false, "text": "台灣的國際駕照不能直接用", "thb": true }
+  },
+  "thb": { "title": "公路局：各國承認我國駕照一覽（2023 年版）", "url": "https://ws.thb.gov.tw/001/Upload/436/relfile/12823/162050/d1309189-477f-493b-a321-88ca3167e93e.pdf" },
+  "seat": { "japan": { "text": "未滿 6 歲要安全座椅，計程車和公車不用", "title": "秋田縣警：兒童座椅", "url": "https://www.police.pref.akita.lg.jp/kenkei/news/p16?lang=en" } },
+  "rate": { "JPY": 0.207, "checkedAt": "2027-01-01", "note": "2026 年 12 月的匯率", "title": "日圓匯率整理", "url": "https://vocus.cc/article/6b1bbc92fd89780001142405" },
+  "fare": {
+    "台北": {
+      "metro": { "cur": "TWD", "adult": [20, 65], "kid": [0, 65], "text": "單程 20 到 65 元，未滿 6 歲免費", "title": "台北捷運：單程票", "url": "https://www.metro.taipei/cp.aspx?n=CEF54168B23F73B4&s=AD70DC4F6A708EA7" },
+      "taxi": { "cur": "TWD", "first": 85, "km": 1.25, "each": 5, "m": 200, "text": "1.25 公里 85 元，之後每 200 公尺 5 元", "title": "袋鼠金融：台北計程車運價", "url": "https://roo.cash/blog/calculator-taxi-taipei/" }
+    },
+    "東京": {
+      "metro": { "cur": "JPY", "adult": [180, 210], "kid": [0, 110], "text": "11 公里內單程 180 到 210 日圓，小學生半價", "title": "東京地鐵：車票", "url": "https://www.tokyometro.jp/ticket/types/regular/" },
+      "taxi": { "cur": "JPY", "first": 500, "km": 1, "each": 100, "m": 232, "text": "1 公里 500 日圓，之後每 232 公尺 100 日圓", "title": "日本計程車協會：2026 年運價", "url": "https://taxi-japan.or.jp/zius/wp-content/uploads/2026/06/%EF%BC%92%EF%BC%8Etaxi_today_2026%EF%BC%88%E3%82%BF%E3%82%AF%E3%82%B7%E3%83%BC%E3%81%AE%E9%81%8B%E8%B3%83%E3%83%BB%E6%96%99%E9%87%91%EF%BC%89.pdf" }
+    },
+    "京都": {
+      "metro": { "cur": "JPY", "day": true, "adult": [1100, 1100], "kid": [0, 550], "text": "地鐵加公車一日券大人 1,100、小孩 550 日圓", "title": "京都觀光：市內交通", "url": "https://kyoto.travel/en/getting-around/in-kyoto/" }
+    }
+  }
+}

@@ -3,14 +3,16 @@ import { draftMoved } from '../core/actions'
 import { entryPlaces, HOME_PASSPORT } from '../core/entry'
 import { fillDrafts, needsReal } from '../core/helper'
 import { placeOf } from '../core/places'
+import type { Board } from '../core/best'
 import { isSortField } from '../core/sort'
 import { specOf } from '../core/spec'
 import type { Draft, EntryRule, Source, StationId, Trip } from '../core/types'
 import { Icon } from './art'
 import { act, askAi, effect } from './store'
+import { rideIcon } from './rides'
 import { AddLine } from './ui'
 
-const icon = (field: string) => ({ where: 'pick', people: 'needs', when: 'daily', move: 'move', stay: 'stay', spots: 'sights', plan: 'daily' }[field] ?? 'pass')
+const icon = (field: string) => ({ where: 'pick', people: 'needs', when: 'daily', move: 'move', stay: 'stay', spots: 'sights', plan: 'daily', ride: 'metro' }[field] ?? 'pass')
 /** 交通住宿和每一餐在自己的畫面選，這裡只說一聲。 */
 const isMeal = (d: { field: string }) => d.field.startsWith('meal:')
 const isOffer = (d: Draft) => d.field.startsWith('offer:') || isMeal(d)
@@ -33,7 +35,7 @@ export function Desk({ trip, go, only }: { trip: Trip; go?: (s: StationId) => vo
   const trips = only ? 0 : trip.drafts.filter((d) => d.options.length && isOffer(d) && !isMeal(d)).length, meals = only ? 0 : trip.drafts.filter((d) => d.options.length && isMeal(d)).length
   // 丟進來整理好的，在許願清單裡看
   const sorts = only ? 0 : trip.drafts.filter((d) => isSortField(d.field)).reduce((n, d) => n + d.options.length, 0)
-  const list = trip.drafts.filter((d) => d.options.length && !isOffer(d) && !isSortField(d.field) && here(d.field)), lost = trip.drafts.filter((d) => !d.options.length && !isSortField(d.field) && !(only && isOffer(d)) && here(d.field) && rows.find((r) => r.id === d.field)?.state === 'notfound')
+  const list = trip.drafts.filter((d) => d.options.length && !isOffer(d) && !isSortField(d.field) && !(only && d.field === 'ride') && here(d.field)), lost = trip.drafts.filter((d) => !d.options.length && !isSortField(d.field) && !(only && isOffer(d)) && here(d.field) && rows.find((r) => r.id === d.field)?.state === 'notfound')
   const [pick, setPick] = useState<Record<string, number[]>>({})
   const many = (d: Draft) => rows.find((r) => r.id === d.field)?.pick === 'many'
   const moved = (d: Draft) => draftMoved(trip, d)
@@ -67,9 +69,12 @@ function Detail({ trip, d, n }: { trip: Trip; d: Draft; n: number }) {
   const o = d.options[n]!, does = effect(trip, d, n)
   const rule = o.calls.find((c) => c.name === 'entry.set')?.input as EntryRule | undefined
   const plan = o.calls.find((c) => c.name === 'plan.fill')?.input as { days: { kind: string; title: string }[] } | undefined
+  // 當地怎麼移動：一站一張小圖，理由進去交通那一步看
+  const rides = (o.calls.find((c) => c.name === 'best.set')?.input as { boards: Board[] } | undefined)?.boards
   return <>
     {!does ? <p class="warn"><Icon n="alert" size={18} />行程改過，這個用不上了</p>
       : rule ? <Rule r={rule} />
+      : rides ? <p class="rides">{rides.map((b) => <span key={b.topic}><Icon n={rideIcon(b.pick)} size={22} />{trip.stops.find((s) => b.topic === `ride:${s.id}`)?.name}<b>{b.options.find((x) => x.id === b.pick)?.name}</b></span>)}</p>
       : plan ? <ol class="ahead">{plan.days.map((x, i) => <li key={i} class={x.kind}><Icon n={x.kind} size={18} /><b>{i + 1}</b><span>{x.title}</span></li>)}</ol>
       : <ul class="does">{does.map((s, i) => <li key={i}>{s}</li>)}</ul>}
     <Sources list={o.sources} />
