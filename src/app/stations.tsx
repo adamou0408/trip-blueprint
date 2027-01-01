@@ -23,6 +23,7 @@ import { Discuss, openTalks } from './discuss'
 import { WorldMap } from './map'
 import { Breakdown, Split } from './money'
 import { Slots } from './book'
+import { Savings } from './saving'
 import { Around } from './rides'
 import { MealHint, MealPick, Meals } from './eat'
 import { act, myId, query, toast, useStore } from './store'
@@ -183,7 +184,7 @@ export function Pick({ trip, edit, next }: P & { next: () => void }) {
         {no.length > 0 && <div class="unfit"><p class="hint pickhint"><b>這次不適合 {no.length} 個</b></p><div class="cands">{no.map(cand)}</div></div>}</details>}
       <CareSettings trip={trip} edit={edit} />
     </Card>
-    {chosen && <><RouteCard trip={trip} edit={edit} /><When trip={trip} edit={edit} /><Money trip={trip} edit={edit} cap /></>}
+    {chosen && <><RouteCard trip={trip} edit={edit} /><When trip={trip} edit={edit} /><Money trip={trip} edit={edit} cap /><Savings trip={trip} edit={edit} /></>}
     <div class="bottom">{!edit ? <button class="primary" onClick={next}>下一步</button>
       : chosen && one && !visit ? <><button class="primary" onClick={() => more(one)}><Icon n="plus" />路線加上{placeOf(one).name}</button><button onClick={() => go(one)}>只去這裡</button></>
       : chosen ? <button class="primary" onClick={done}>下一步</button>
@@ -252,6 +253,7 @@ export function Book({ trip, edit }: P) {
   return <>
     <Slots trip={trip} edit={edit} />
     <Around trip={trip} edit={edit} />
+    <Savings trip={trip} edit={edit} />
     <Fold title="直接填總額" icon="coin">{(['move', 'stay', 'food', 'wear', 'ticket', 'other'] as CostKey[]).map((k) => <CostForm key={k} trip={trip} edit={edit} k={k} />)}</Fold>
     <Money trip={trip} edit={edit} />
     <Card title="期限" icon="bell">

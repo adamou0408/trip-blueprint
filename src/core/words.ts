@@ -5,6 +5,7 @@ export const SIMULATED: { what: string; now: string; real: string; /** 存到伺
   { what: 'AI 先填草稿', now: '入境規定是查好的，景點借用範例，行程照規則排', real: 'Claude 上網查', ai: true },
   { what: '看截圖和網頁', now: '文字照規則拆、地圖連結讀得到名字；截圖用範例示範，網頁還讀不到', real: 'Claude 看圖、讀網頁' },
   { what: '交通和住宿的選項', now: '示範的名字和價格，不算進花費', real: 'Claude 上網查，附來源', ai: true },
+  { what: '省錢建議', now: '只用手上查好的房價和票價估', real: 'Claude 上網查這趟的價格' },
   { what: '怎麼移動的推薦', now: '照距離、人數、長輩小孩和月份判斷；票價只有台北、東京、京都', real: 'Claude 查班次、票價和末班車', ai: true },
   { what: '每一餐的店', now: '虛構的店名和價格，不算進花費；評價點出去看', real: 'Claude 上網查，附來源', ai: true },
   { what: '天氣', now: '編出來的', real: '氣象資料' },
