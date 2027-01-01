@@ -8,6 +8,7 @@ import { review } from './review'
 import { drivers } from './ride'
 import { addDays } from './road'
 import { bestOf } from './topics'
+import { borrowed } from './wide'
 import type { Call, Range, Saved, SavingWay, Source, Trip } from './types'
 
 /**
@@ -165,5 +166,5 @@ export function savings(t: Trip, today: string): Saving[] {
 }
 export function savingView(t: Trip, today: string): SavingView {
   const list = savings(t, today), got = savedNow(t), paid = got.filter((x) => x.save && !x.sim), top = recommend('saving', list).pick, one = list.find((x) => x.id === top), lack = one?.lack, bare = [...new Set(t.stops.filter((s) => s.place === 'other').map((s) => s.name))], b = recommend('saving', list, lack ? { unknown: [lack] } : {})
-  return { board: b, got, total: paid.length ? paid.reduce<Range>((a, x) => [a[0] + x.save![0], a[1] + x.save![1]], [0, 0]) : null, note: bare.length ? `${bare.join('、')}還沒有價格資料，能省多少先不估` : one && !one.save ? '能省多少先不估' : '' }
+  return { board: b, got, total: paid.length ? paid.reduce<Range>((a, x) => [a[0] + x.save![0], a[1] + x.save![1]], [0, 0]) : null, note: bare.length ? `${bare.join('、')}還沒有價格資料，能省多少先不估` : one && !one.save ? '能省多少先不估' : list.some((x) => x.way === 'date' && x.save) ? borrowed(t) : '' }
 }

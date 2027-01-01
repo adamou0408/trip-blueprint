@@ -40,7 +40,7 @@ export function fillDrafts(t: Trip): DraftIn[] {
     const plan = scaffold({ ...t, spots: [...t.spots, ...extra] }, () => `d${n++}`)
     const easy = plan.filter((d) => d.kind === 'easy' || d.kind === 'rest').length
     out.push({
-      field: 'plan', title: `${t.days} 天的行程`, why: `抵達那天排鬆，${easy ? `中間有 ${easy} 天輕鬆或休半天` : '每天只排一個重點'}。還沒算車程和公休`,
+      field: 'plan', title: `${t.days} 天的行程`, why: `${['抵達那天排鬆', easy ? `中間有 ${easy} 天輕鬆或休半天` : '', plan.some((d) => d.title.includes('、')) ? '地方多，有幾天排兩個' : ''].filter(Boolean).join('，')}。還沒算車程和公休`,
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }

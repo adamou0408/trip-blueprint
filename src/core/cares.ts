@@ -5,6 +5,7 @@ import { FESTIVALS } from './festivals'
 import type { Place } from './places'
 import { addDays } from './road'
 import type { Care, CareCat, CareSet, Fact, Range, Source, Trip } from './types'
+import { festivalNear, onlyFar } from './wide'
 import { monthOf } from './wishes'
 
 /** 黃燈：出門前值得先知道的事。系統全部檢查，只把跟這趟、這些人有關的拿出來。 */
@@ -28,7 +29,7 @@ export const CARES = Object.keys(CARE) as Care[]
 /** yes 要注意；soft 提一下就好；no 查過，沒事；unknown 還沒有資料 */
 export interface Look { state: 'yes' | 'soft' | 'no' | 'unknown'; text: string; src?: Source }
 export interface Flag extends Look { care: Care; /** 有人說一定要提醒 */ must: boolean }
-export type CareTrip = Pick<Trip, 'members' | 'days' | 'wishes' | 'start' | 'month' | 'cap'> & Partial<Pick<Trip, 'groups' | 'facts' | 'passport'>>
+export type CareTrip = Pick<Trip, 'members' | 'days' | 'wishes' | 'start' | 'month' | 'cap'> & Partial<Pick<Trip, 'groups' | 'facts' | 'passport' | 'stops'>>
 export interface Case { t: CareTrip; range: Range | null; cheapest: number }
 
 const at = (title: string, url: string): Source => ({ title, url, checkedAt: data.checkedAt })
@@ -37,6 +38,8 @@ interface Checked { tone: Look['state']; text: string; sources: [string, string]
 export interface Alert { by: string; level: Place['safety']; updated: string; region?: string; sources: [string, string][] }
 const own = <T>(all: object, place: string): T | undefined => (all as Record<string, T>)[place] ?? (all as Record<string, T>)[entryKey(place)]
 const first = (x: { sources: [string, string][] }): Source => ({ title: x.sources[0]![0], url: x.sources[0]![1], checkedAt: safety.checkedAt })
+/** 國家資料查的是主要城市，離很遠的地方不拿來充數。 */
+const lacks = (city: string): Look => ({ state: 'unknown', text: `還沒有${city}的資料` })
 const told = (x: Checked | undefined, note = ''): Look => (x ? { state: x.tone, text: x.text + note, src: first(x) } : NONE)
 export const SAFETY_CHECKED_AT = safety.checkedAt
 export const alertOf = (place: string) => own<Alert>(safety.alert, place)
@@ -55,7 +58,7 @@ export function hoursApart(place: string, t: Pick<Trip, 'start' | 'month'>): num
 }
 /** 這趟（或那個月）有沒有碰上。 */
 const meets = (from: string, to: string, t: CareTrip) => (t.start ? t.start <= to && addDays(t.start, t.days - 1) >= from : !!t.month && +from.slice(5, 7) <= t.month && t.month <= +to.slice(5, 7))
-export const festivalsMet = (place: string, t: CareTrip) => FESTIVALS.filter((f) => f.place === place && (t.start && f.on ? f.on.some((d) => meets(d, d, t)) : meets(f.from, f.to, t)))
+export const festivalsMet = (place: string, t: CareTrip) => FESTIVALS.filter((f) => f.place === place && festivalNear(f, t) && (t.start && f.on ? f.on.some((d) => meets(d, d, t)) : meets(f.from, f.to, t)))
 export const breaksMet = (place: string, t: CareTrip) => data.breaks.filter((b) => (b.place === place || b.place === 'taiwan') && meets(b.from, b.to, t))
 
 const need = (t: CareTrip, x: string) => t.members.some((m) => m.needs.includes(x))
@@ -86,8 +89,8 @@ const RULE: Partial<Record<Care, (p: Place, c: Case) => Look>> = {
   days: (p, { t }) => (t.days < p.minDays ? yes(`建議至少 ${p.minDays} 天`) : no('天數夠')),
   long: (p, { t }) => (!p.hours ? no('不用飛') : p.hours[1] >= (family(t) ? 6 : 8) ? yes(`飛 ${p.hours[0]} 小時以上`) : no(`飛 ${p.hours[0]} 小時起`)),
   jetlag: (p, { t }) => { const h = hoursApart(p.id, t); return h === null ? NONE : Math.abs(h) >= 4 ? yes(`差 ${Math.abs(h)} 小時`) : no(h ? `只差 ${Math.abs(h)} 小時` : '沒有時差') },
-  temp: (p, { t }) => { const w = climateOf(p.id, monthOf(t)); return !monthOf(t) ? WHEN : !w ? NONE : w.high >= 32 ? yes(`白天平均 ${w.high} 度（${w.city}）`, w.src) : w.low <= 0 ? yes(`清晨平均 ${w.low} 度（${w.city}）`, w.src) : no(`${w.low} 到 ${w.high} 度（${w.city}）`, w.src) },
-  rain: (p, { t }) => { const w = climateOf(p.id, monthOf(t)); return !monthOf(t) ? WHEN : !w ? NONE : w.rain >= 200 || w.wet >= 15 ? yes(`一個月約 ${w.wet} 天下雨（${w.city}）`, w.src) : no(`約 ${w.wet} 天下雨（${w.city}）`, w.src) },
+  temp: (p, { t }) => { const w = climateOf(p.id, monthOf(t)), far = onlyFar(t, p.id); return !monthOf(t) ? WHEN : far ? lacks(far.name) : !w ? NONE : w.high >= 32 ? yes(`白天平均 ${w.high} 度（${w.city}）`, w.src) : w.low <= 0 ? yes(`清晨平均 ${w.low} 度（${w.city}）`, w.src) : no(`${w.low} 到 ${w.high} 度（${w.city}）`, w.src) },
+  rain: (p, { t }) => { const w = climateOf(p.id, monthOf(t)), far = onlyFar(t, p.id); return !monthOf(t) ? WHEN : far ? lacks(far.name) : !w ? NONE : w.rain >= 200 || w.wet >= 15 ? yes(`一個月約 ${w.wet} 天下雨（${w.city}）`, w.src) : no(`約 ${w.wet} 天下雨（${w.city}）`, w.src) },
   typhoon: (p, { t }) => {
     const m = monthOf(t), r = (data.typhoon as Record<string, number[]>)[p.id]
     if (!r) return NONE
@@ -97,7 +100,7 @@ const RULE: Partial<Record<Care, (p: Place, c: Case) => Look>> = {
   air: (p, { t }) => { const m = monthOf(t); return p.id !== 'thailand' ? NONE : !m ? WHEN : m === 12 || m <= 4 ? yes('北部燒田，空氣可能很差', at('IQAir：泰國燒田季', 'https://www.iqair.com/newsroom/thailand-2021-burning-season')) : no('不在燒田季') },
   holiday: (p, { t }) => { const b = breaksMet(p.id, t)[0]; return !monthOf(t) ? WHEN : b ? yes(`${t.start ? '碰上' : '那個月有'}${b.name}`, at(b.name, b.url)) : { state: 'unknown', text: '只查過幾個大連假' } },
   early: (p, { t }) => { const f = festivalsMet(p.id, t)[0]; return !monthOf(t) ? WHEN : f ? yes(`${f.name}，住宿要早訂`, at(f.name, f.src)) : NONE },
-  local: (p) => (p.ease < 3 ? yes(p.easeNote) : no(p.easeNote)),
+  local: (p, { t }) => (onlyFar(t, p.id) ? lacks(onlyFar(t, p.id)!.name) : p.ease < 3 ? yes(p.easeNote) : no(p.easeNote)),
   connect: (p) => (p.id === 'switzerland' ? yes('沒查到直飛，要轉機') : NONE),
   licence: (p) => (p.id === 'japan' ? yes('要帶駕照的日文譯本', at('東京警視廳：台灣駕照', 'https://www.keishicho.metro.tokyo.lg.jp/multilingual/other/taiwanese/index.files/gaikokumenkyo_taiwan.pdf')) : NONE),
   budget: (_p, { t, range, cheapest }) => (!range ? { state: 'unknown', text: '花費資料不足' } : t.cap ? (range[0] > t.cap ? yes('最低也超過預算') : range[1] > t.cap ? yes('可能超過預算') : no('在預算內')) : range[0] > cheapest * 2 ? yes(`最低 ${wan(range[0])}，比最省的貴兩倍以上`) : no('還沒設預算')),

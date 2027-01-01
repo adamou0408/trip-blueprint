@@ -94,7 +94,6 @@ try {
     // 一段一段：AI 找選項、選一個、去訂、貼確認信
     // 不跨國的直接推薦一種走法；跨國的 AI 先找班次。都只看到一個，其他收著
     const one = page.locator('.slots .bestone')
-    if (place === '日本') await tap(btn('AI 幫我找選項'))
     await one.waitFor(); if (await one.count() !== 1 || await one.locator('.bestrest').isVisible()) errors.push(`${place}交通不是只推薦一個`)
     await noOverflow('選項'); await shot('4選項'); await one.locator('.bestmore > summary').click(); await noOverflow('其他選項'); await shot('4其他選項'); await one.locator('.bestmore > summary').click()
     const before = await page.locator('.cost.big b').innerText(); await tap(one.locator('button.primary')); if (await page.locator('.cost.big b').innerText() !== before) errors.push('示範的價格算進花費')
@@ -166,7 +165,7 @@ try {
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
     // 每一餐只推薦一家，一次採用；點開看得到其他家和沒選的原因
     await page.locator('.steps li button').nth(4).click(); taps = 0
-    await tap(btn('AI 幫每一餐挑一家')); await page.locator('.line summary', { hasText: '推薦' }).first().click(); await page.locator('.bestmore summary').first().click(); await noOverflow('每一餐'); await shot('26每一餐')
+    await page.locator('.line summary', { hasText: '推薦' }).first().click(); await page.locator('.bestmore summary').first().click(); await noOverflow('每一餐'); await shot('26每一餐')
     await tap(btn(/餐都照推薦/, false)); await page.locator('.line summary', { hasText: '晚餐：' }).first().waitFor(); await shot('27每一餐選好'); await btn('返回').click()
     console.log(`${place}：每一餐都選好點 ${taps} 下`)
     if (place === '日本') {

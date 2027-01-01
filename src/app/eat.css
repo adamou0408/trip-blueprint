@@ -1,2 +1,5 @@
 /* 每一餐 */
 .mealpick{display:grid;gap:8px;margin-bottom:8px}.mealpick .demo{background:#fff3d6;color:#7a4d00;border-radius:10px;padding:8px 12px;font-size:14px;margin:0}.mealpick .bestone{border-top:0;padding-top:4px}.meals button.warn{width:100%;text-align:left}.mealpick .tools a{color:var(--sea)}.mealhint{display:block;font-weight:400;color:var(--sea)}
+/* 日期列下面只留一兩行：每一餐、哪裡可以更順 */
+.meals{display:grid;gap:8px;margin:12px 0}.meals .hint{margin:0}
+.smoothcard{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:0 14px}.smoothcard summary{display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;list-style:none}.smoothcard summary::-webkit-details-marker{display:none}.smoothcard summary .ic:last-child{margin-left:auto}.smoothcard[open] summary .ic:last-child{transform:rotate(90deg)}.smoothcard[open]{padding-bottom:14px}

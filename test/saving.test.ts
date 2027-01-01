@@ -29,6 +29,7 @@ describe('主動省錢建議', () => {
     const t = trip('other', '巴黎', 5, '2027-05-01'), v = view(t)
     expect(t.costs.stay).toBeUndefined(); expect(v.board.options.every((o) => o.save === null)).toBe(true); expect(boardError(v.board)).toBeNull()
     expect(v.note).toBe('巴黎還沒有價格資料，能省多少先不估'); expect(view(osaka).note).toBe('')
+    expect(view(trip('japan', '那霸', 2, '2027-03-05')).note).toContain('整體的花費，當地可能不一樣')
   })
   it('換日期：避開週六晚上，金額不超過住宿估計；會多請假就說', () => {
     const x = way(osaka, 'date'), t = adopt(osaka, 'date')
