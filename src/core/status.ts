@@ -1,0 +1,43 @@
+import { sum } from './estimate'
+import { OPEN_STATIONS, openChecks, templateOf } from './template'
+import type { CostKey, Range, StationId, Trip } from './types'
+
+const KEYS: CostKey[] = ['move', 'stay', 'food', 'ticket', 'other']
+export const range = (t: Trip): Range => sum(KEYS.map((k) => t.costs[k]?.range))
+
+/** 每日行程排出來的金額，不和查到的總額重複計算。 */
+export function planned(t: Trip): Record<CostKey, number> {
+  const out = { move: 0, stay: 0, food: 0, ticket: 0, other: 0 }
+  for (const d of t.plan) for (const c of [d.cost, ...d.items.map((i) => i.cost)]) for (const k of KEYS) out[k] += c[k] ?? 0
+  return out
+}
+export function budget(t: Trip) {
+  const p = planned(t)
+  const r = range(t)
+  return {
+    range: r, cap: t.cap, planned: KEYS.reduce((n, k) => n + p[k], 0),
+    lines: KEYS.filter((k) => t.costs[k] || p[k]).map((k) => ({ key: k, line: t.costs[k] ?? null, planned: p[k] })),
+    /** ok 一定夠；tight 可能超過；over 最低也超過 */
+    verdict: t.cap === null || !r[1] ? null : r[0] > t.cap ? 'over' as const : r[1] > t.cap ? 'tight' as const : 'ok' as const,
+    history: t.ranges,
+  }
+}
+export function statusOf(t: Trip) {
+  const stations = OPEN_STATIONS.map((id) => ({
+    id, name: templateOf(t.template).stations.find((s) => s.id === id)!.name, status: t.steps[id].status, open: openChecks(t, id).length,
+  }))
+  const done = stations.filter((s) => s.status === 'done').length
+  // 要重新確認的先做，再來是還沒做的，最後才是略過的
+  const pick = (st: string) => stations.find((s) => s.status === st)
+  return {
+    stations, done, total: stations.length,
+    next: (pick('recheck') ?? pick('todo') ?? pick('skipped') ?? null) as { id: StationId; name: string; status: string; open: number } | null,
+    recheck: stations.filter((s) => s.status === 'recheck').map((s) => s.name),
+    skipped: stations.filter((s) => s.status === 'skipped').map((s) => s.name),
+    open: stations.reduce((n, s) => n + s.open, 0),
+    proposals: t.proposals.filter((p) => p.status === 'open').length,
+    deadline: t.deadlines[0] ?? null,
+    range: range(t),
+    ready: done === stations.length,
+  }
+}
