@@ -26,7 +26,7 @@ export function BestOne({ title, board, icon, accept, choose, extra }: { title: 
     {top && board.unknown.length > 0 && <p class="hint">先推薦這個，還沒查到{board.unknown.join('、')}</p>}
     {top && accept && <button class="primary wide" aria-label={`${title}就用${top.name}`} onClick={accept}><Icon n="check" />就這個</button>}
     <details class="bestmore"><summary>看過 {board.options.length} 種{rest.length > 0 && '，其他為什麼沒選'}<Icon n="next" size={18} /></summary>
-      {top && <Marks list={top.marks} />}
+      {top && <Marks list={top.marks} />}{top && extra?.(top)}
       <ul class="bestrest">{rest.map((o) => <li key={o.id} class={o.no ? 'cannot' : ''}><Icon n={icon(o.id)} size={24} /><div><b>{o.name}{o.no && <em>不行</em>}</b><p>{o.no || o.why}</p><Numbers o={o} /><Marks list={o.marks} /></div>{choose && <button class={o.no ? 'text' : ''} aria-label={`${title}改成${o.name}`} onClick={() => choose(o)}>{o.no ? '還是選' : '改這個'}</button>}{extra?.(o)}</li>)}</ul>
     </details>
   </article>

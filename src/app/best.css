@@ -7,3 +7,4 @@
 .bestmarks li{display:flex;gap:6px;align-items:flex-start;background:none;padding:2px 0;font-size:14px;color:var(--mute)}.bestmarks li .ic{flex:none;margin-top:3px}.bestmarks li span{flex:1}.bestmarks .good .ic{color:var(--oktx)}.bestmarks .bad .ic{color:var(--midtx)}.bestmarks small{margin-left:6px}.bestmarks a{color:var(--sea)}
 .driveask{border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:8px;margin-bottom:10px}.driveask p{margin:0;display:flex;gap:10px;align-items:center}.driveask b{display:block}.driveask div{display:flex;gap:8px}.driveask button{flex:1}
 .around .wide{margin-top:8px}.slots .bestone{border:0;padding:0}.slots .bestone>.wide{margin:10px 0 0}.bestrest li>.text{min-width:44px}
+.desk .rides{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.desk .rides span{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:6px 10px}

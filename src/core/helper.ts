@@ -3,6 +3,7 @@ import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
 import { placeOf } from './places'
 import { scaffold } from './scaffold'
+import { isSortField } from './sort'
 import { specOf, spotGoal } from './spec'
 import type { Call, Source, Spot, Trip } from './types'
 
@@ -47,4 +48,4 @@ function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
 }
 /** 要真的 AI 才查得到的格子。怎麼移動已經先推薦了，不算缺。 */
-export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id) && f.id !== 'ride' && !slotsOf(t).some((s) => isGround(s) && f.id === `offer:${s.id}`)).map((f) => f.name) }
+export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id) && f.id !== 'ride' && !slotsOf(t).some((s) => isGround(s) && f.id === `offer:${s.id}`)).map((f) => f.name) }
