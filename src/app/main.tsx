@@ -50,11 +50,12 @@ function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void;
       {desk && <Desk trip={trip} go={go} />}
       {s.next ? <button class={`${desk === 'main' ? '' : 'primary '}wide big`} onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : trip.stops.length ? '' : '先'}{s.next.name}<Icon n="next" /></button> : <button class="primary wide big" onClick={() => setTab('road')}><Icon n="check" size={28} />可以出門了<Icon n="next" /></button>}
       {trip.settled && <p class="tip"><Icon n="check" size={20} />定案了{edit ? '，只有你能直接改' : '，想改就到「大家」提議'}</p>}
+      {!trip.stops.length && <Chat trip={trip} />}
       <Steps trip={trip} s={s} go={go} />
       {fest && <p class="tip"><Icon n="coin" size={20} />{fest.name}想省錢：{fest.cheap}{!fest.fixed && '。日期是估計'}</p>}
       {trip.from?.length ? <p class="tip"><Icon n="heart" size={20} />參考「{trip.from.at(-1)!.name}」</p> : null}
       {trip.stops.length > 0 && <Guide trip={trip} go={go} people={() => setTab('people')} log={log} cost={<Breakdown trip={trip} edit={edit} />} />}
-      <Chat trip={trip} />
+      {trip.stops.length > 0 && <Chat trip={trip} />}
       <Hopes trip={trip} edit={edit} />
       {boss && isLinked(trip) && <Connect />}
       {boss && <Fold title="更多" icon="other"><div class="tools foot"><button onClick={() => exportTrip(trip)}><Icon n="down" />匯出</button>{del ? <><button class="danger" onClick={() => void deleteTrip(trip.id)}>真的刪除</button><button onClick={() => setDel(false)}>留著</button></> : <button onClick={() => setDel(true)}><Icon n="trash" />刪除</button>}</div></Fold>}
