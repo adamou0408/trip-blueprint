@@ -14,7 +14,7 @@ try {
     const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW', hasTouch: true })).newPage()
     page.setDefaultTimeout(5000)
     // 假的語音服務，只測按鈕和填字
-    await page.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: '看夕陽' }]] }); this.onend?.() }, 50) } stop() {} } })
+    await page.addInitScript(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: '一定要看夕陽' }]] }); this.onend?.() }, 50) } stop() {} } })
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     taps = 0
@@ -44,10 +44,18 @@ try {
     await fold('許願清單')
     const box = page.getByLabel('許願或參考')
     await tap(btn('用說的許願')); await tap(btn('用說的許願'))
-    await page.waitForFunction(() => document.querySelector('.wishbox textarea').value === '看夕陽')
-    await tap(btn('一定要')); await tap(btn('放進清單'))
+    await page.waitForFunction(() => document.querySelector('.wishbox textarea').value === '一定要看夕陽')
+    await tap(btn('放進清單')); await page.locator('.hope.must', { hasText: '看夕陽' }).waitFor()
     await box.fill('朋友的行程 https://example.com/trip'); await tap(btn('放進清單'))
     await page.locator('.wishbox input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await page.screenshot() })
+    await page.getByText('示範：名字是借來的').waitFor(); await noOverflow('截圖整理'); await shot('0截圖'); await tap(btn('不用整理「一張截圖」'))
+    // 貼別人的行程：整理成草稿，點掉一個、改一個重要程度，一次採用
+    if (place === '日本') {
+      await box.fill('Day 1\n09:30 搭火車去海邊\n11:00 燈塔老街\n12:00 市場吃海鮮\n第二天：貝殼沙灘→風車步道\n晚上 入住海景旅館'); await tap(btn('放進清單'))
+      await page.getByText('找到 4 個').waitFor(); await tap(btn('燈塔老街：想要，點一下換')); await tap(page.getByRole('checkbox', { name: '風車步道' })); await noOverflow('整理'); await shot('0整理')
+      await tap(btn('放進清單 3 個')); await page.locator('.hope.must', { hasText: '燈塔老街' }).waitFor(); if (await page.locator('.hope', { hasText: '風車步道' }).locator('summary').filter({ hasText: /^風車/ }).count()) errors.push('點掉的還是放進去')
+      await tap(page.locator('.hope.must summary', { hasText: '燈塔老街' })); await tap(page.locator('.hope[open]').getByRole('button', { name: '參考' }))
+    }
     await tap(page.locator('.hope summary', { hasText: '截圖' })); await page.locator('.hope img').first().waitFor(); await noOverflow('許願'); await shot('0許願')
     await tap(page.locator('.big').first())
     if (place === '日本') { await tap(btn('長輩多一位')); await tap(btn('小孩多一位')); await page.getByLabel('幾天').fill(String(days)); taps++ }

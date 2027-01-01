@@ -25,7 +25,7 @@ export function hopeState(t: Trip, h: Hope): 'placed' | 'picked' | 'open' {
   const own = h.url || h.shot ? '' : h.text
   return own && own.length <= 60 && inPlan(t, own) ? 'placed' : 'open'
 }
-export const hopeTitle = (h: Hope) => h.text.replace(/https?:\/\/\S+/gi, '').trim().split('\n')[0]!.slice(0, 30) || (h.url ? new URL(h.url).hostname.replace(/^www\./, '') : '一張截圖')
+export const hopeTitle = (h: Hope) => (h.text.replace(/https?:\/\/\S+/gi, '').split('\n').map((s) => s.trim()).find((s) => s && !/^(?:day\s*\d+|第.{1,3}天)[:：]?$/i.test(s)) ?? '').slice(0, 30) || (h.url ? new URL(h.url).hostname.replace(/^www\./, '') : '一張截圖')
 export const mustLeft = (t: Trip) => t.hopes.filter((h) => h.level === 'must' && hopeState(t, h) !== 'placed')
 export const hopeList = (t: Trip) => t.hopes.map((h) => ({ ...h, state: hopeState(t, h) }))
 
