@@ -186,6 +186,7 @@ function pickEat(t: Trip, id: string, sure: boolean, ctx: Ctx) {
   if (bad.length && !sure) throw new ActionError('blocked', `${o.title}不行：${bad.join('、')}`)
   if (was && releaseEat(t, was)) clearItemChecks(t, o.item)
   chooseEat(t, m, o)
+  if (o.did!.cut.length) clearItemChecks(t, o.item)
   if (o.did!.prep.length && t.steps.ready.status === 'done' && !(t.start && ctx.now().slice(0, 10) >= t.start)) touch(t, 'ready')
   return { m, o }
 }

@@ -90,8 +90,9 @@ export function mealBoard(t: Trip, m: Meal, list: EatIn[]): Board & { /** 推薦
   const d = dinersOf(t), looks = list.map((o) => lookAt(t, m, d, o, list)), ok = looks.filter((l) => !l.no.length).sort((a, b) => total(a) - total(b)), best = ok[0]
   const behind = (l: Look) => Object.entries(l.cost).map(([k, c]) => ({ gain: c.n - (best?.cost[k]?.n ?? 0), text: c.text })).filter((x) => x.gain > 0.2).sort((a, b) => b.gain - a.gain).slice(0, 2).map((x) => x.text).join('，')
   const scored = list.map((o, n): Scored => {
-    const l = looks[n]!, src = source(o), minus = l === best ? '' : behind(l), lost = (x: string) => /沒查到/.test(x)
-    const marks: Mark[] = [...l.plus.map((text): Mark => ({ text, known: src ? 'checked' : 'rule', tone: 'good', ...(src ? { src } : {}) })), ...Object.values(l.cost).filter((c) => c.text && (c.n >= 1 || lost(c.text))).map((c): Mark => ({ text: c.text, known: lost(c.text) ? 'none' : 'rule', tone: 'bad' })), ...(o.note ? [{ text: o.note, known: 'rule' } as Mark] : [])]
+    const l = looks[n]!, src = source(o), minus = l === best ? '' : behind(l)
+    // 沒選的只留特色和沒查到的過敏，原因已經寫在上面那一句
+    const marks: Mark[] = [...(l === best ? l.plus.map((text): Mark => ({ text, known: src ? 'checked' : 'rule', tone: 'good', ...(src ? { src } : {}) })) : []), ...[...l.ask, ...(l === best ? l.missing : [])].map((text): Mark => ({ text, known: 'none', tone: 'bad' })), ...(o.note ? [{ text: o.note.slice(0, 60), known: 'rule', ...(src && l !== best ? { src } : {}) } as Mark] : [])]
     return { id: String(n), name: o.title, no: l.no.join('、'), price: o.price, mins: o.walk === null ? null : [o.walk, o.walk], known: src ? 'checked' : o.price || o.walk !== null ? 'estimate' : 'none', marks: marks.slice(0, 8), score: -total(l), plus: l.plus, minus: minus ? [minus] : [] }
   })
   const ask = best?.ask ?? []
@@ -115,9 +116,11 @@ export function chooseEat(t: Trip, m: Meal, o: Eat) {
   const prep = [o.reserve === 'need' ? `訂位：${name}，${d.heads} 人` : '', ...look.ask.map((x) => `先問：${name}${x}`), look.missing.includes('營業時間') && !o.sim ? `查${name}那天有沒有開` : ''].filter(Boolean).map(fit).filter((x) => !had.has(x)).slice(0, Math.max(0, 20 - i.prep.length))
   const onDay = d.avoid.map((x) => fit(`點餐先說：不能吃${x}`)).filter((x) => !had.has(x)).slice(0, Math.max(0, 20 - i.onDay.length))
   const backup = !i.backup && next ? fit(`${base}：${next.title}`) : ''
+  // 店選好了，範本裡「選好兩家店」就不用再做
+  const cut = i.prep.filter((x) => /^[選找]好.*(店|餐廳)$/.test(x))
   o.state = 'picked'
-  o.did = { title: fit(`${base}：${name}`), base: i.title, prep, onDay, backup, ...(o.price && !o.sim ? { paid: o.price[1], had: i.cost.food ?? null } : {}) }
-  i.title = o.did.title; i.prep = [...i.prep, ...prep]; i.onDay = [...i.onDay, ...onDay]
+  o.did = { title: fit(`${base.replace(/附近|簡單|吃|的/g, '')}：${name}`), base: i.title, cut, prep, onDay, backup, ...(o.price && !o.sim ? { paid: o.price[1], had: i.cost.food ?? null } : {}) }
+  i.title = o.did.title; i.prep = [...i.prep.filter((x) => !cut.includes(x)), ...prep]; i.onDay = [...i.onDay, ...onDay]
   if (backup) i.backup = backup
   if (o.did.paid !== undefined) i.cost = { ...i.cost, food: o.did.paid }
 }
@@ -127,10 +130,10 @@ export function releaseEat(t: Trip, o: Eat): boolean {
   o.state = 'idea'; delete o.did
   if (!i || !x) return false
   if (i.title === x.title) i.title = x.base
-  i.prep = i.prep.filter((p) => !x.prep.includes(p)); i.onDay = i.onDay.filter((p) => !x.onDay.includes(p))
+  i.prep = [...x.cut.filter((p) => !i.prep.includes(p)), ...i.prep.filter((p) => !x.prep.includes(p))]; i.onDay = i.onDay.filter((p) => !x.onDay.includes(p))
   if (x.backup && i.backup === x.backup) i.backup = ''
   if (x.paid !== undefined && i.cost.food === x.paid) { const { food: _f, ...rest } = i.cost; i.cost = x.had === null || x.had === undefined ? rest : { ...rest, food: x.had } }
-  return n !== i.prep.length
+  return n !== i.prep.length || x.cut.length > 0
 }
 /** 那一餐被拿掉、或人自己改成別的，跟著收掉。回傳準備事項變了的那幾件。 */
 export function tidyEats(t: Trip): string[] {

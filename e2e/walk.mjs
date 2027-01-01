@@ -142,6 +142,11 @@ try {
     await tap(btn(/^AI 先幫我填/, false)); await btn(/^採用這/, false).waitFor(); await noOverflow('草稿'); await shot('22草稿')
     await tap(btn(/^採用這/, false)); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
+    // 每一餐只推薦一家，一次採用；點開看得到其他家和沒選的原因
+    await page.locator('.steps li button').nth(4).click(); taps = 0
+    await tap(btn('AI 幫每一餐挑一家')); await page.locator('.line summary', { hasText: '推薦' }).first().click(); await page.locator('.bestmore summary').first().click(); await noOverflow('每一餐'); await shot('24每一餐')
+    await tap(btn(/餐都照推薦/, false)); await page.locator('.line summary', { hasText: '晚餐：' }).first().waitFor(); await shot('25每一餐選好')
+    console.log(`${place}：每一餐都選好點 ${taps} 下`)
     if (place === '日本') {
       await btn('返回').click(); await btn('開始一趟旅行').click()
       await page.getByLabel('跟 AI 說').fill('去東京三天、京都兩天，兩大一小，想泡溫泉'); await btn('送出').click(); await page.getByText('件事，對嗎').waitFor(); await shot('24一段話'); await btn('對，放進去').click()

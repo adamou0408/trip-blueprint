@@ -6,6 +6,7 @@ import { Icon } from './art'
 import { BestOne } from './best'
 import { act, askAi } from './store'
 import { AddLine, mapsLink } from './ui'
+import './eat.css'
 
 /** 一餐的選項：AI 剛交的和以前留下來的一起比。pick 做的事不一樣，看起來一樣。 */
 interface Choice { eat: EatIn; choose: (sure: boolean) => boolean }

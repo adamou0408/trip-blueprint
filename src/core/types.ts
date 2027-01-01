@@ -66,7 +66,7 @@ export interface Eat {
   at?: [number, number]; note: string; url: string; checkedAt: string; by: string
   /** 示範資料，不算查到 */ sim?: true
   /** 選的時候改了行程哪裡，換掉時照這個收回 */
-  did?: { title: string; base: string; prep: string[]; onDay: string[]; backup: string; paid?: number; had?: number | null }
+  did?: { title: string; base: string; /** 選好店就不用做的準備 */ cut: string[]; prep: string[]; onDay: string[]; backup: string; paid?: number; had?: number | null }
 }
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
 /** 一則討論：可以針對某一天、某件事或某個景點，大家投票、接著說。 */
