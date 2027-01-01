@@ -6,6 +6,7 @@ import { festivalCard, festivalOf, festivalsAt } from '../core/festivals'
 import { monthOf, seasonal } from '../core/wishes'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { AGE_NAME, COST_NAME, watchOf } from '../core/actions'
+import { borrowed, festivalNear } from '../core/wide'
 import { countAges, type Candidate } from '../core/estimate'
 import { kmOf, PLACES, placeOf } from '../core/places'
 import { findCity, whereIs, type City } from '../core/cities'
@@ -133,7 +134,7 @@ function RouteCard({ trip, edit }: P) {
   </Card>
 }
 function When({ trip, edit }: P) {
-  const fests = festivalsAt([...new Set(trip.stops.map((s) => s.place))])
+  const fests = festivalsAt([...new Set(trip.stops.map((s) => s.place))]).filter((f) => festivalNear(f, trip))
   return <Card title="哪天出發" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} />{!trip.start && <p class="hint">還不知道可以先空著</p>}
     {edit && fests.length > 0 && <details class="more"><summary>跟著節慶去<Icon n="next" size={18} /></summary><div class="chips">{fests.map((f) => <button key={f.id} aria-pressed={festivalOf(trip)?.id === f.id} onClick={() => act('trip.setStart', { start: f.from })}>{f.name}<small>{festivalCard(f).dates}</small></button>)}</div></details>}</Card>
 }
@@ -226,6 +227,7 @@ export function Money({ trip, edit = false, cap = false }: { trip: Trip; edit?: 
       <p class="cost big"><b>{span(b.range)}</b> 元{b.verdict && <em class={VERDICT[b.verdict][1]}>{VERDICT[b.verdict][0]}</em>}</p>
       <div class="funnel">{b.history.slice(-4).map((h, i, a) => <div key={h.at + i}><span>{stationName(trip.template, h.station)}</span><Bar r={h.range} max={max} mark={b.cap} color={i === a.length - 1 ? 'var(--sea)' : 'var(--line2)'} /></div>)}</div>
       {cap && <label class="field"><span>上限，可不填</span><input type="number" inputMode="numeric" min={0} step={1000} disabled={!edit} value={trip.cap ?? ''} onChange={(e) => act('cap.set', { cap: e.currentTarget.value === '' ? null : +e.currentTarget.value })} /></label>}
+      {borrowed(trip) && <p class="hint">{borrowed(trip)}</p>}
       {b.planned > 0 && <p class="hint">行程排出 {wan(b.planned)} 元</p>}
       <details class="more"><summary>食衣住行各多少<Icon n="next" size={18} /></summary><Breakdown trip={trip} edit={edit} /></details>
     </Card>
@@ -294,10 +296,10 @@ export function Daily({ trip, edit }: P) {
   return <>
     {trip.plan.length < trip.days && edit && !trip.drafts.some((d) => d.field === 'plan' && d.options.length) && <button class="primary wide" disabled={!trip.stops.length} onClick={() => act('plan.scaffold')}><Icon n="daily" />先幫我排{trip.plan.length ? `剩下 ${trip.days - trip.plan.length} 天` : '一版'}</button>}
     {trip.plan.length > trip.days && <p class="warn"><Icon n="alert" />多了 {trip.plan.length - trip.days} 天，拿掉或改天數</p>}
-    {edit && trip.plan.length > 0 && <Meals trip={trip} go={setAt} />}
-    {trip.plan.length > 0 && <Smooth trip={trip} edit={edit} go={setAt} />}
     {day && <>
       <div class="days" role="tablist">{trip.plan.map((d, n) => <button key={d.id} role="tab" aria-selected={n === i} class={d.kind} onClick={() => setAt(n)}><small>{date(n) || `第`}</small><b>{n + 1}</b><Icon n={d.kind} size={18} /></button>)}</div>
+      {edit && <Meals trip={trip} go={setAt} />}
+      <Smooth trip={trip} edit={edit} go={setAt} />
       <DayView key={day.id} trip={trip} day={day} n={i} edit={edit} go={setAt} />
     </>}
   </>
@@ -309,9 +311,9 @@ function Smooth({ trip, edit, go }: P & { go: (n: number) => void }) {
   const fixable = list.filter((f) => f.fix), on = fixable.filter((f) => !skip.includes(f.id))
   const note = gaps.length > 0 && <p class="fine">還沒有{gaps.join('、')}的資料，這些看不出來。</p>
   if (!list.length) return <p class={`smooth ${gaps.length ? '' : 'ok'}`}><Icon n={gaps.length ? 'hint' : 'check'} size={20} /><span>{gaps.length ? '看得出來的都順' : '時間排得順'}{note}</span></p>
-  return <Card title={`${list.length} 個地方可以更順`} icon="daily" cls="smoothcard">
+  return <details class="smoothcard"><summary><Icon n="daily" size={20} />{list.length} 個地方可以更順<Icon n="next" size={18} /></summary>
     <ul>{list.map((f) => { const yes = !!f.fix && !skip.includes(f.id); return <li key={f.id} class={yes ? 'on' : ''}><button class="dayno" aria-label={`看第 ${f.day + 1} 天`} onClick={() => go(f.day)}><small>第</small><b>{f.day + 1}</b><small>天</small></button><div><span><Icon n={FIND_ICON[f.kind]} size={18} />{f.text}</span>{f.fix ? <small>改成：{f.fix.label}</small> : <small>{f.kind === 'rush' ? '別天也放不下，要不要拿掉一個？' : '要你自己決定'}</small>}</div>{f.fix && edit && <button class="tick" role="switch" aria-checked={yes} aria-label={f.fix.label} onClick={() => setSkip(yes ? [...skip, f.id] : skip.filter((x) => x !== f.id))}><span>{yes && <Icon n="check" size={18} />}</span></button>}</li> })}</ul>
-    {edit && on.length > 0 && <button class="primary wide" onClick={() => act('plan.fix', { ids: on.map((f) => f.id) })}><Icon n="check" />幫我改這 {on.length} 件</button>}{note}</Card>
+    {edit && on.length > 0 && <button class="primary wide" onClick={() => act('plan.fix', { ids: on.map((f) => f.id) })}><Icon n="check" />幫我改這 {on.length} 件</button>}{note}</details>
 }
 function DayView({ trip, day, n, edit, go }: P & { day: Day; n: number; go: (n: number) => void }) {
   const [time, setTime] = useState('10:00')

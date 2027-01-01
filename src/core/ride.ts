@@ -1,6 +1,7 @@
 import data from '../data/rides.json'
 import { recommend, type Board, type Mark, type Scored } from './best'
 import { climateOf, look } from './cares'
+import { farOff } from './wide'
 import { findCity, whereIs } from './cities'
 import { placeOf } from './places'
 import { kmApart } from './review'
@@ -85,7 +86,7 @@ const BASE = {
 export function rideBoard(t: Trip, s: Stop): Board {
   const city = cityOf(s), place = placeOf(s.place), has8 = (data.metro.cities as Record<string, string[]>)[s.place] ?? [], metro = has(has8, city)
   const kind = has(data.style.car, city) ? 'car' : has(data.style.foot, city) ? 'foot' : has(data.style.rail, city) ? 'rail'  : metro ? 'metro' : city || place.ease === 2 ? 'town' : place.ease === 1 ? 'car' : 'rail', d = start(RIDES, BASE[kind]), unknown: string[] = []
-  const w = climateOf(s.place, monthOf(t)), { p, plus, finish } = people(t, d, s.place), list = from(data.metro)
+  const w = farOff(s) ? null : climateOf(s.place, monthOf(t)), { p, plus, finish } = people(t, d, s.place), list = from(data.metro)
   if (metro) { if (kind === 'car') d.metro!.score += 3; good(d.metro, 0, '班次多，不怕塞車'); mark(d.metro, { text: `${city}有地鐵`, known: 'checked', tone: 'good', src: list }); bad(d.rent, 0, '市區停車麻煩'); bad(d.bus, 0, '比地鐵容易塞車') }
   else if (city) { d.metro!.no = '這裡沒有地鐵'; mark(d.metro, { text: '不在有地鐵的城市名單裡', known: 'checked', src: list }) }
   else { bad(d.metro, 0, '不知道有沒有地鐵'); unknown.push(s.name === place.name ? '是哪個城市' : `${s.name}有沒有地鐵`) }

@@ -23,7 +23,7 @@ import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
 import { Breakdown } from './money'
 import { Table } from './table'
-import { act, clock, deleteTrip, exportTrip, fillStep, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
+import { act, clock, deleteTrip, exportTrip, fillStep, hideSaved, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
 import './festive.css'
@@ -75,7 +75,8 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const i = OPEN_STATIONS.indexOf(id), after = OPEN_STATIONS[i + 1] ?? null
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   // AI 先填：走到這一步就看得到填好的草稿，採用了才算
-  useEffect(() => { if (edit) fillStep(trip, id) }, [id])
+  useEffect(() => { hideSaved() }, [id])
+  useEffect(() => { if (edit) fillStep(trip, id) }, [id, trip.plan.length])
   const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !ownScreen(d.field))
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {

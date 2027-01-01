@@ -57,7 +57,7 @@ export function review(t: Trip): Finding[] {
     if (d.kind !== 'main' || !list.length) return
     if (!d.items.some((i) => MEAL.test(i.title) && mins(i.time) >= 660 && mins(i.time) <= 840)) { const at = free(d, 720); put({ id: `meal:${d.id}`, day: n, kind: 'meal', text: '沒有留吃午餐的時間' }, at && mins(at) <= 840 ? { label: `${at} 加午餐`, calls: [{ name: 'item.add', input: { day: d.id, time: at, title: '午餐' } }] } : undefined) }
     if (nap && !d.items.some((i) => /休息|午睡/.test(i.title))) { const at = free(d, 840); put({ id: `rest:${d.id}`, day: n, kind: 'rest', text: '小孩沒有午睡時間' }, at && mins(at) <= 960 ? { label: `${at} 加休息`, calls: [{ name: 'item.add', input: { day: d.id, time: at, title: '休息、午睡' } }] } : undefined) }
-    const main = list[0]!, s = spotOf(t, main), dry = t.spots.find((x) => x.rain && x !== s && spotStop(t, x) === stopOn(t, n) && open(x, n) && (!x.at || !s?.at || kmApart(x.at, s.at) <= 30))
+    const main = list[0]!, s = spotOf(t, main), dry = t.spots.find((x) => x.rain && x !== s && !d.items.some((i) => spotOf(t, i) === x) && spotStop(t, x) === stopOn(t, n) && open(x, n) && (!x.at || !s?.at || kmApart(x.at, s.at) <= 30))
     if (!main.backup && !s?.rain && dry) put({ id: `rain:${d.id}`, day: n, kind: 'rain', text: `${main.title}下雨沒有備案` }, { label: `備案放${dry.name}`, calls: [{ name: 'item.update', input: { id: main.id, backup: dry.name } }] })
   })
   return out
