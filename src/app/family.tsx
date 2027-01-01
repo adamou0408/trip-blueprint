@@ -1,12 +1,15 @@
 import { useState } from 'preact/hooks'
 import { DUTY, type Mine } from '../core/duty'
 import { addDays, type Now } from '../core/road'
+import { artFor } from '../core/glance'
 import type { hopeList } from '../core/hopes'
-import { placeOf } from '../core/places'
-import type { Duty, Member, Trip } from '../core/types'
+import { moodOf } from '../core/mood'
+import { placeOf, type Place } from '../core/places'
+import type { Day, Duty, Member, Trip } from '../core/types'
 import { Icon, Scene } from './art'
 import { Drive, Road } from './road'
 import { Discuss } from './discuss'
+import { SpotArt } from './spot'
 import { act, clock, inviteLink, isLinked, lookOf, myId, query, setAs, toast } from './store'
 import { AddLine, Card, Fold, guess, mapsLink } from './ui'
 
@@ -49,11 +52,11 @@ export function People({ trip, boss }: { trip: Trip; boss: boolean }) {
   </>
 }
 /** 一天一格，點了看那天做什麼。分享頁也用同一個。 */
-export function DayTiles({ plan, start = '' }: { plan: { kind: string; title: string; items: { time: string; title: string }[] }[]; start?: string }) {
+export function DayTiles({ plan, start = '', place }: { place: Place['scene']; plan: { kind: string; title: string; items: { time: string; title: string }[] }[]; start?: string }) {
   const [at, setAt] = useState<number | null>(null)
   const d = at === null ? null : plan[at]
   return <>
-    <div class="daytiles">{plan.map((x, n) => <button key={n} class={x.kind} aria-pressed={at === n} onClick={() => setAt(at === n ? null : n)}><i>{n + 1}</i><Icon n={x.kind} size={30} /><b>{x.title}</b>{start && <small>{md(addDays(start, n))}</small>}</button>)}</div>
+    <div class="daytiles">{plan.map((x, n) => <button key={n} class={`art ${x.kind}`} aria-pressed={at === n} onClick={() => setAt(at === n ? null : n)}><SpotArt art={artFor(x.title, x.kind as Day['kind'])} place={place} /><i>{n + 1}</i><b>{x.title}</b>{start && <small>{md(addDays(start, n))}</small>}</button>)}</div>
     {d && <ol class="brief card">{d.items.map((i, n) => <li key={n}><time>{i.time}</time><Icon n={guess(i.title)} size={20} /><span>{i.title}</span></li>)}</ol>}
   </>
 }
@@ -69,10 +72,10 @@ export function Family({ trip, me, join }: { trip: Trip; me: Member; join: () =>
   const say = (text: string) => { const ok = act('proposal.add', { text }) && act('trip.reply', { ok: false }); if (ok) setTalk(false); return ok }
   const voting = !trip.stops.length && trip.shortlist.length > 0
   return <>
-    <header class="hero tall"><Scene kind={placeOf(trip.stops[0]?.place ?? 'taiwan').scene} seed={`f${trip.id}`} look={lookOf(trip)} /><div><h1>{trip.name}</h1><p>{trip.start ? `${md(trip.start)} 到 ${md(addDays(trip.start, trip.days - 1))}，` : ''}{trip.days} 天，{trip.members.length} 人</p></div></header>
+    <header class="hero tall"><Scene kind={moodOf(trip).kind} seed={`f${trip.id}`} look={lookOf(trip)} /><div><h1>{trip.name}</h1><p>{trip.start ? `${md(trip.start)} 到 ${md(addDays(trip.start, trip.days - 1))}，` : ''}{trip.days} 天，{trip.members.length} 人</p></div></header>
     {voting ? <Card title="想去哪一個？" icon="vote"><div class="three pics">{trip.shortlist.map((id) => <button key={id} aria-pressed={trip.votes[me.id] === id} onClick={() => act('place.vote', { member: me.id, place: id })}><Scene kind={placeOf(id).scene} seed={`v${id}`} /><span>{placeOf(id).name}</span></button>)}</div></Card>
       : trip.plan.length ? <>
-        <DayTiles plan={trip.plan} start={trip.start} />
+        <DayTiles place={moodOf(trip).kind} plan={trip.plan} start={trip.start} />
         {r && !r.stale ? <p class="finished"><Icon n={r.ok ? 'check' : 'chat'} size={28} />{r.ok ? '你說可以' : '說了想調整'}</p>
           : <div class="answer">{r?.stale && <p class="hint">行程改過，請再看一次</p>}<button class="primary wide big" onClick={() => act('trip.reply', { ok: true })}><Icon n="check" size={28} />可以，就這樣</button><button class="wide" onClick={() => setTalk(true)}><Icon n="chat" />想調整</button></div>}
         {trip.settled && <p class="hint center">已經定案，想改就提議</p>}
