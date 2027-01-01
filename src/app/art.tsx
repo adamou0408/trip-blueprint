@@ -1,3 +1,4 @@
+import type { Wish } from '../core/types'
 import type { Look } from '../core/festivals'
 import type { Place } from '../core/places'
 
@@ -66,4 +67,19 @@ export function Scene({ kind, seed = '', look }: { kind: Place['scene']; seed?: 
       {look && <Festive look={look} />}
     </svg>
   )
+}
+
+/** 想要的旅行，一種一張圖。 */
+export function WishArt({ kind }: { kind: Wish }) {
+  if (kind === 'city' || kind === 'sea') return <Scene kind={kind} seed={`w${kind}`} />
+  if (kind === 'culture' || kind === 'nature') return <Scene kind={kind === 'culture' ? 'temple' : 'peak'} seed={`w${kind}`} />
+  const bg = { food: '#fbe3b8', snow: '#9fc3e0', park: '#cfe6f5', animal: '#d5e8c4', spa: '#f3d3c3' }[kind]
+  const art = {
+    food: <><path d="M105 62q-8-12 0-22t0-22M160 62q-8-12 0-22t0-22M215 62q-8-12 0-22t0-22" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" /><path d="M70 78h180q-6 60-62 60h-56q-56 0-62-60z" fill="#c9452c" /><ellipse cx="160" cy="78" rx="90" ry="14" fill="#f5c65b" /><path d="M110 76q14-10 28 0t28 0 28 0 24 0" fill="none" stroke="#a86a10" stroke-width="5" /><circle cx="196" cy="74" r="11" fill="#fff" /><circle cx="196" cy="74" r="5" fill="#f0903a" /><path d="M232 30l-54 46M248 38l-58 42" stroke="#6b4a3c" stroke-width="6" stroke-linecap="round" /></>,
+    snow: <><path d="M0 150L90 40l58 66 54-62 118 106z" fill="#f4f9fd" /><path d="M90 40l58 66-30 44H0z" fill="#dceaf5" /><path d="M196 92l60 34" stroke="#c9452c" stroke-width="7" stroke-linecap="round" /><circle cx="226" cy="66" r="10" fill="#17324d" /><path d="M226 76l-8 24 14 12" fill="none" stroke="#c9452c" stroke-width="11" stroke-linecap="round" />{[[40, 28], [120, 22], [180, 30], [270, 26], [300, 70], [20, 74]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="5" fill="#fff" />)}</>,
+    park: <><path d="M150 76l-34 74M150 76l34 74" stroke="#24538c" stroke-width="7" /><circle cx="150" cy="72" r="52" fill="none" stroke="#24538c" stroke-width="6" />{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const q = (i * Math.PI) / 4, x = 150 + 52 * Math.cos(q), y = 72 + 52 * Math.sin(q); return <g key={i}><path d={`M150 72L${x} ${y}`} stroke="#24538c" stroke-width="3" /><circle cx={x} cy={y} r="11" fill={['#c9452c', '#f5c65b', '#3d8450', '#7459a8'][i % 4]} /></g> })}<path d="M236 150V104l26-26 26 26v46z" fill="#f29bb2" /><path d="M230 106l32-34 32 34z" fill="#c9452c" /></>,
+    animal: <><path d="M0 124q80-26 160-8t160-6v40H0z" fill="#7fb069" /><path d="M118 118V84q0-16 18-16h54q14 0 14 16v34M132 118V96M190 118V96" fill="none" stroke="#a86a3a" stroke-width="14" stroke-linecap="round" /><path d="M130 72h66v24h-66z" fill="#a86a3a" /><path d="M196 78l16-34" stroke="#a86a3a" stroke-width="16" stroke-linecap="round" /><ellipse cx="222" cy="42" rx="20" ry="12" fill="#a86a3a" /><path d="M210 32l-8-20M206 22l-12-4M218 30l4-20M221 20l12-6" stroke="#6b4a3c" stroke-width="5" stroke-linecap="round" /><circle cx="226" cy="39" r="3" fill="#17324d" />{[[148, 80], [164, 88], [178, 78]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="4" fill="#fff" />)}</>,
+    spa: <><path d="M110 66q-10-14 0-26t0-26M160 60q-10-14 0-26t0-26M210 66q-10-14 0-26t0-26" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" /><ellipse cx="160" cy="112" rx="128" ry="34" fill="#7d8b95" /><ellipse cx="160" cy="106" rx="108" ry="25" fill="#6cc0c6" /><circle cx="150" cy="86" r="17" fill="#f2c9a5" /><path d="M133 82q2-18 17-18t17 18z" fill="#17324d" /><path d="M138 64h24v8h-24z" fill="#fff" /></>,
+  }[kind]
+  return <svg class="scene" viewBox="0 0 320 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="320" height="150" fill={bg} />{art}</svg>
 }

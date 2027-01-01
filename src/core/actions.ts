@@ -4,12 +4,13 @@ import { compare, estimate, legsOf } from './estimate'
 import { DUTY, mineOf } from './duty'
 import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn } from './hopes'
 import { PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
+import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
 import { nowOf, weatherOf } from './road'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
 import { checksFor, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
-import type { Change, LogEntry, Member, Role, StationId, Trip, Via } from './types'
+import type { Change, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
  * 功能清單：畫面按鈕和 AI 都只能透過這裡讀寫行程。
@@ -46,7 +47,7 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const station = z.enum(OPEN_STATIONS as [StationId, ...StationId[]])
 const costKey = z.enum(['move', 'stay', 'food', 'ticket', 'other'])
 const costs = z.partialRecord(costKey, money)
-const wish = z.enum(['city', 'nature', 'sea'])
+const wish = z.enum(['food', 'city', 'culture', 'nature', 'sea', 'snow', 'park', 'animal', 'spa'])
 const placeId = z.enum(PLACES.map((p) => p.id) as [string, ...string[]])
 const dayKind = z.enum(['move', 'main', 'easy', 'rest'])
 const level = z.enum(['must', 'want', 'ref'])
@@ -119,6 +120,7 @@ const byTime = (a: { time: string }, b: { time: string }) => a.time.localeCompar
 export const ACTIONS: Record<string, Action> = {
   // ── 查詢 ──
   'trip.status': def({ title: '現在狀況如何', level: 'read', roles: ALL, input: none, run: (t) => statusOf(t) }),
+  'trip.overview': def({ title: '旅遊導圖：整趟一次看完', level: 'read', roles: PC, input: none, run: (t) => overviewOf(t) }),
   'trip.budget': def({ title: '大概花多少', level: 'read', roles: ALL, input: none, run: (t) => budget(t) }),
   'trip.open': def({
     title: '還有什麼沒確認', level: 'read', roles: ALL, input: z.object({ station: station.optional() }),
@@ -138,7 +140,7 @@ export const ACTIONS: Record<string, Action> = {
   'trip.weather': def({ title: '某一天的天氣（模擬）', level: 'read', roles: ALL, input: z.object({ day: z.number().int().min(1).max(60) }), run: (t, i) => weatherOf(t, i.day) }),
   'places.compare': def({
     title: '比較去哪裡', level: 'read', roles: ALL, input: z.object({ budget: money.nullable().default(null) }),
-    run: (t, i) => compare(t.members, t.days, t.wish, i.budget ?? t.cap),
+    run: (t, i) => compare(t.members, t.days, t.wishes, i.budget ?? t.cap),
   }),
 
   'hope.list': def({ title: '許願和參考來源，排進去了沒', level: 'read', roles: PC, input: none, run: (t) => hopeList(t) }),
@@ -187,7 +189,7 @@ export const ACTIONS: Record<string, Action> = {
   // ── 挑國家 ──
   'trip.setBasics': def({
     title: '誰去、幾天、想要什麼', level: 'write', roles: P,
-    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wish }).partial(),
+    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wishes: z.array(wish).max(3) }).partial(),
     run(t, i, ctx) {
       const have = { adult: 0, elder: 0, kid: 0 }
       for (const m of t.members) have[m.age]++
@@ -200,7 +202,7 @@ export const ACTIONS: Record<string, Action> = {
         const last = t.stops.at(-1)
         if (last) last.nights = Math.max(0, i.days - 1 - t.stops.slice(0, -1).reduce((n, s) => n + s.nights, 0))
       }
-      if (i.wish) t.wish = i.wish
+      if (i.wishes) t.wishes = [...new Set(i.wishes)]
       suggestGroups(t); reestimate(t); touch(t, 'pick')
       return `${t.members.length} 人、${t.days} 天`
     },
@@ -491,14 +493,16 @@ export function blockers(t: Trip, s: StationId): string[] {
   return out
 }
 
+/** 以前只能選一種 */
+export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {} })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {} })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
   const t: Trip = {
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
-    members: [], days: 5, wish: 'city', start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
+    members: [], days: 5, wishes: [], start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
     checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], invited: {}, replies: {}, progress: {}, log: [],
   }

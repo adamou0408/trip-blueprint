@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, type Ctx } from '../src/core/actions'
+import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, upgrade, type Ctx } from '../src/core/actions'
 import { compare, estimate } from '../src/core/estimate'
 import { EXAMPLES, playExample } from '../src/core/examples'
 import { hints, hopeList, unplaced } from '../src/core/hopes'
 import { mineOf } from '../src/core/duty'
 import { applyHabits, habitText, suggest } from '../src/core/habits'
-import { festivalOf, FESTIVALS } from '../src/core/festivals'
+import type { Node } from '../src/core/overview'
+import { WISH_WORD } from '../src/core/words'
+import { glance } from '../src/core/glance'
+import { festivalCard, festivalOf, FESTIVALS } from '../src/core/festivals'
 import { nowOf } from '../src/core/road'
 import { copyShared, shareOf } from '../src/core/share'
 import { budget, statusOf } from '../src/core/status'
 import { openChecks } from '../src/core/template'
-import type { Role, Trip, Via } from '../src/core/types'
+import type { Role, Trip, Via, Wish } from '../src/core/types'
 
 const ctx = (role: Role = 'planner', via: Via = 'screen', id = 'me'): Ctx => {
   let n = 0
@@ -166,8 +169,8 @@ describe('預算區間', () => {
   const members = playExample('osaka', P, 'pick').members
   it('沒有資料就不估', () => expect(estimate([{ place: 'hongkong', days: 3 }], members)).toBeNull())
   it('橙色警示不進前三名', () => {
-    for (const wish of ['city', 'nature', 'sea'] as const) for (const days of [2, 5, 12])
-      expect(compare(members, days, wish, null).slice(0, 3).every((c) => c.place.safety !== 'orange')).toBe(true)
+    for (const wish of Object.keys(WISH_WORD) as Wish[]) for (const days of [2, 5, 12])
+      expect(compare(members, days, [wish], null).slice(0, 3).every((c) => c.place.safety !== 'orange')).toBe(true)
   })
   it('訂好後區間變窄，已訂的金額不被重算', () => {
     let t = playExample('osaka', P, 'pick')
@@ -266,6 +269,14 @@ describe('分享', () => {
     expect(all).toContain('大人帶大家集合')
   })
   it('時間和一般文字不會被誤遮', () => { const all2 = JSON.stringify(shareOf(playExample('osaka', P), true)); expect(all2).not.toMatch(/（(號碼|代號|信箱)）/) })
+  it('一眼看出：在哪、亮點真的排進去了、適合誰、累不累', () => {
+    const g = glance(shareOf(playExample('osaka', P), true))
+    expect(g).toMatchObject({ abroad: true, where: ['日本', '大阪'], pace: 2 })
+    expect(g.best.map((b) => [b.name, b.day])).toEqual([['主題樂園', 3], ['奈良', 5], ['水族館', 6]])
+    expect(g.fit.map((f) => f.text)).toEqual(['帶長輩', '帶小孩'])
+    expect(glance(shareOf(playExample('seaside', P), true))).toMatchObject({ abroad: false, pace: 3 })
+    expect(shareOf(playExample('osaka', P), true).example).toBe(true); expect(copyShared(shareOf(playExample('osaka', P), true), P).example).toBe(false)
+  })
   it('可以不給看花費', () => { const x = shareOf(t, false); expect(x.cost).toBeNull(); expect(JSON.stringify(x)).not.toMatch(/"(move|stay|food|ticket)":\d/) })
   it('複製成自己的：日期和勾選都清空，記得一路的來源', () => {
     const a = copyShared(s, P), b = copyShared(shareOf(a, true), P)
@@ -275,6 +286,24 @@ describe('分享', () => {
   })
 })
 
+describe('想要的旅行', () => {
+  it('可以選好幾種，理由說得清楚；舊存檔的那一種還在', () => {
+    const t = run(createTrip({}, P), 'trip.setBasics', { wishes: ['snow', 'spa'], days: 6 }), top = compare(t.members, t.days, t.wishes, null)
+    expect(top[0]!.place.id).toBe('japan'); expect(top[0]!.good.join()).toContain('看雪滑雪、溫泉放鬆')
+    expect(code(() => run(t, 'trip.setBasics', { wishes: ['snow', 'spa', 'sea', 'food'] }))).toBe('invalid')
+    const { wishes: _, ...old } = t; expect(upgrade({ ...old, wish: 'sea' } as unknown as Trip).wishes).toEqual(['sea'])
+  })
+})
+describe('旅遊導圖', () => {
+  it('八個分支一次看完，缺的和沒排的會標出來', () => {
+    const by = (t: Trip) => Object.fromEntries((execute(t, 'trip.overview', {}, P).result as Node[]).map((n) => [n.id, n]))
+    const a = by(createTrip({}, P)); expect(Object.keys(a)).toHaveLength(8); expect(a.where!.tone).toBe('bad'); expect(a.cost!.value).toBe('先不估')
+    const t = playExample('osaka', P), b = by(t)
+    expect(b.missing).toMatchObject({ tone: 'ok', go: null }); expect(b.steps!.value).toBe('7/7 站'); expect(b.days!.lines).toHaveLength(7)
+    expect(by(run(t, 'check.set', { id: 'care.4', done: false })).missing).toMatchObject({ value: '1 件', tone: 'bad' })
+    expect(by(run(t, 'hope.add', { text: '看鯨魚', level: 'must' })).hopes!.tone).toBe('bad')
+  })
+})
 describe('習慣和節慶', () => {
   it('記住一起去的人，下次自動帶入；記過的不再問', () => {
     let old = playExample('osaka', P); old = run(old, 'member.update', { member: old.members[0]!.id, name: '阿公', needs: ['走不久'] })
@@ -291,5 +320,10 @@ describe('習慣和節慶', () => {
     const t = run(run(createTrip({}, P), 'place.choose', { place: f.place }), 'trip.setStart', { start: '2027-03-22' })
     expect(festivalOf(t)?.id).toBe('sakura')
     expect(festivalOf(run(t, 'trip.setStart', { start: '2027-06-01' }))).toBeNull()
+    expect(festivalOf(run(t, 'stops.set', { stops: [{ place: 'japan', name: '沖繩', nights: 5 }] }))).toBeNull()
+    // 平溪只有兩天放天燈，中間那幾天不算
+    const p = run(run(run(createTrip({}, P), 'trip.setBasics', { days: 2 }), 'place.choose', { place: 'taiwan' }), 'trip.setStart', { start: '2027-02-20' })
+    expect(festivalOf(p)?.id).toBe('pingxi'); expect(festivalOf(run(p, 'trip.setStart', { start: '2027-02-22' }))).toBeNull()
+    for (const f of FESTIVALS) expect(festivalCard(f).abroad).toBe(f.place !== 'taiwan')
   })
 })

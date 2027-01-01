@@ -1,4 +1,5 @@
 import { PLACES, placeOf, type Place } from './places'
+import { WISH_WORD } from './words'
 import type { Age, CostKey, Member, Range, Trip, Wish } from './types'
 
 const FARE_SPREAD = 1.9
@@ -43,7 +44,7 @@ export const legsOf = (trip: Pick<Trip, 'stops'>) =>
 export interface Candidate { place: Place; range: Range | null; score: number; good: string[]; warn: string[] }
 
 /** 同一把尺比較所有地方。橙色警示不會自動進前三名。 */
-export function compare(members: Member[], days: number, wish: Wish, budget: number | null): Candidate[] {
+export function compare(members: Member[], days: number, wishes: Wish[], budget: number | null): Candidate[] {
   const c = countAges(members)
   const care = c.elder + c.kid > 0
   return PLACES.map((place) => {
@@ -52,9 +53,13 @@ export function compare(members: Member[], days: number, wish: Wish, budget: num
     const range = est && sum(Object.values(est))
     let score = 0
     if (days >= place.minDays) { score += 3; good.push('天數夠') } else warn.push('天數太短')
-    if (place.best.includes(wish)) { score += 2; good.push('很適合') }
-    else if (place.also.includes(wish)) { score += 1; good.push('也適合') }
-    else warn.push('不是首選')
+    // 選越多，每一種的份量越小，不會因為選得多就蓋過天數和預算
+    const has = (l: Wish[]) => wishes.filter((w) => l.includes(w)), word = (l: Wish[]) => l.map((w) => WISH_WORD[w]).join('、')
+    const best = has(place.best), also = has(place.also), none = wishes.filter((w) => !best.includes(w) && !also.includes(w))
+    if (wishes.length) score += (best.length * 2 + also.length) / wishes.length
+    if (best.length) good.push(`很適合${word(best)}`)
+    if (also.length) good.push(`也有${word(also)}`)
+    if (none.length) warn.push(`${word(none)}不是首選`)
     if (budget && range) {
       if (budget < range[0]) { score -= 3; warn.push('超出預算') } else good.push('預算可行')
     }

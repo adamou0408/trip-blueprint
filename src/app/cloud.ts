@@ -69,7 +69,8 @@ export function pull(id: string) { if (up && box.links[id]) void flush(id, true)
 export async function remove(id: string) {
   const l = box.links[id]
   if (!l) return
-  try { await api('DELETE', `/trips/${id}`, { headers: auth(l) }) } catch (e) { if (!(e instanceof Refused && e.status === 404)) throw e }
+  // 家人只是從自己的手機拿掉，行程還在
+  if (!l.as) try { await api('DELETE', `/trips/${id}`, { headers: auth(l) }) } catch (e) { if (!(e instanceof Refused && e.status === 404)) throw e }
   delete box.links[id]; keep(); count()
 }
 async function flush(id: string, refresh = false) {

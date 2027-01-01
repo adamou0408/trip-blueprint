@@ -23,7 +23,7 @@ export function playExample(id: string, ctx: Ctx, until: StationId = 'ready'): T
   const main = e.stops[0]![0]
   const does: Record<string, () => void> = {
     pick() {
-      run('trip.setBasics', { adult: e.party[0], elder: e.party[1], kid: e.party[2], days: e.days.length, wish: e.wish })
+      run('trip.setBasics', { adult: e.party[0], elder: e.party[1], kid: e.party[2], days: e.days.length, wishes: [e.wish] })
       const others = (execute(t, 'places.compare', {}, ctx).result as { place: { id: string } }[]).map((c) => c.place.id).filter((p) => p !== main)
       run('place.shortlist', { places: [main, ...others.slice(0, 2)] })
       for (const m of t.members) run('place.vote', { member: m.id, place: main })

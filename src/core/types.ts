@@ -2,7 +2,7 @@ export type StationId = 'pick' | 'needs' | 'route' | 'book' | 'sights' | 'daily'
 export type Role = 'planner' | 'companion' | 'viewer'
 export type Via = 'screen' | 'ai'
 export type Age = 'adult' | 'elder' | 'kid'
-export type Wish = 'city' | 'nature' | 'sea'
+export type Wish = 'food' | 'city' | 'culture' | 'nature' | 'sea' | 'snow' | 'park' | 'animal' | 'spa'
 export type CostKey = 'move' | 'stay' | 'food' | 'ticket' | 'other'
 export type CostStatus = 'estimate' | 'checked' | 'booked' | 'actual'
 export type DayKind = 'move' | 'main' | 'easy' | 'rest'
@@ -55,7 +55,8 @@ export interface Trip {
   from?: { id: string; name: string }[]
   members: Member[]
   days: number
-  wish: Wish
+  /** 最想要的，最多三個；空的代表都可以 */
+  wishes: Wish[]
   start: string
   cap: number | null
   groups: string[]

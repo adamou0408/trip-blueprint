@@ -1,11 +1,11 @@
-import { createTrip, type Ctx } from './actions'
+import { createTrip, oldWish, type Ctx } from './actions'
 import { range } from './status'
 import { AGE_WORD } from './words'
 import type { CostKey, Day, Decision, Range, Spot, Stop, Trip, Wish } from './types'
 
 /** 分享版：只有這些欄位，其他一律不帶出去。 */
 export interface Shared {
-  v: 1; id: string; /** 再往前的來源，最早的在前 */ from: { id: string; name: string }[]; name: string; wish: Wish; groups: string[]
+  v: 1; id: string; /** 虛構的範例，不是真的有人走過 */ example?: boolean; /** 再往前的來源，最早的在前 */ from: { id: string; name: string }[]; name: string; wishes: Wish[]; groups: string[]
   party: { adult: number; elder: number; kid: number }
   stops: Omit<Stop, 'id'>[]
   plan: (Omit<Day, 'id' | 'items'> & { items: Omit<Day['items'][number], 'id' | 'fixed'>[] })[]
@@ -31,7 +31,7 @@ export function shareOf(t: Trip, cost: boolean): Shared {
   for (const m of t.members) party[m.age]++
   const r = range(t)
   return {
-    v: 1, id: t.id, from: (t.from ?? []).map((x) => ({ id: x.id, name: s(x.name) })), name: s(t.name), wish: t.wish, groups: [...t.groups], party,
+    v: 1, id: t.id, ...(t.example ? { example: true } : {}), from: (t.from ?? []).map((x) => ({ id: x.id, name: s(x.name) })), name: s(t.name), wishes: [...t.wishes], groups: [...t.groups], party,
     stops: t.stops.map((x) => ({ place: x.place, name: s(x.name), nights: x.nights })),
     plan: t.plan.map((d) => ({ kind: d.kind, title: s(d.title), note: s(d.note), cost: money(d.cost), items: d.items.map((i) => ({ time: i.time, title: s(i.title), why: s(i.why), cost: money(i.cost), prep: i.prep.map(s), onDay: i.onDay.map(s), backup: s(i.backup) })) })),
     spots: t.spots.map((x) => ({ name: s(x.name), type: x.type, kind: x.kind, rain: x.rain, note: s(x.note) })),
@@ -44,7 +44,7 @@ export function copyShared(x: Shared, ctx: Ctx): Trip {
   const t = createTrip({ name: x.name.slice(0, 55) }, ctx, '從別人分享的行程開始')
   const id = ctx.newId
   t.days = Math.max(1, x.plan.length)
-  t.wish = x.wish
+  t.wishes = x.wishes ?? oldWish(x)
   t.from = [...x.from, { id: x.id, name: x.name }].slice(-20)
   t.stops = x.stops.map((s) => ({ ...s, id: id() }))
   t.groups = [...x.groups]

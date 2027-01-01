@@ -1,7 +1,7 @@
-import { ActionError, COST_NAME, execute, preview, type Call, type Ctx, type Preview } from './actions'
+import { ActionError, execute, preview, type Call, type Ctx, type Preview } from './actions'
 import type { Candidate } from './estimate'
 import { PLACES } from './places'
-import type { budget, statusOf } from './status'
+import type { Node } from './overview'
 import type { Now } from './road'
 import type { Day, Trip } from './types'
 
@@ -54,20 +54,13 @@ export const simulated: Brain = {
       if (n.next) return { text: `${n.next.time} ${n.next.title}。${n.next.onDay.length ? `帶著：${n.next.onDay.join('、')}。` : ''}` }
       return { text: n.phase === 'during' ? '今天都做完了，休息吧。' : n.phase === 'after' ? '這趟走完了。' : '先選出發日，排好每天行程。' }
     }
-    if (/多少錢|花多少|花費|預算/.test(t)) {
-      const b = ask<ReturnType<typeof budget>>('trip.budget')
-      if (!b.range[1]) return { text: '資料還不夠，先不估。選好地方就能估。' }
-      const open = b.lines.filter((l) => l.line?.status === 'estimate').map((l) => COST_NAME[l.key])
-      return { text: `大約 ${yuan(b.range[0])} 到 ${yuan(b.range[1])} 元。${open.length ? `${open.join('、')}還是估計。` : '都查過價了。'}` }
-    }
-    if (/改過什麼|誰改/.test(t)) return { text: ask<{ by: string; summary: string }[]>('trip.history', { limit: 5 }).map((l) => `${l.by}：${l.summary}`).join('；') }
-    if (/缺什麼|沒確認|沒做|還要做/.test(t)) {
-      const o = ask<{ checks: { text: string }[] }[]>('trip.open').flatMap((x) => x.checks.map((c) => c.text))
-      return { text: o.length ? `還有 ${o.length} 項，先做這三項：${o.slice(0, 3).join('、')}。` : '都勾好了。' }
-    }
-    if (/狀況|下一步|進度/.test(t)) {
-      const s = ask<ReturnType<typeof statusOf>>('trip.status')
-      return { text: s.next ? `完成 ${s.done} 站，下一步是「${s.next.name}」。${s.recheck.length ? `${s.recheck.join('、')}要重新確認。` : ''}${s.mustLeft ? `還有 ${s.mustLeft} 個「一定要」沒排。` : ''}` : '都確認好了，可以出門。' }
+    // 可以一次問好幾件；問整趟就全部回答
+    const WANT: [Node['id'], RegExp][] = [['missing', /缺什麼|沒確認|沒做|還要做/], ['cost', /多少錢|花多少|花費|預算/], ['changes', /改過什麼|誰改/], ['who', /誰去|誰還沒|回覆了/], ['steps', /狀況|下一步|進度/]]
+    const all = /整趟|全部|整個|總覽|導圖|一次/.test(t)
+    const want = WANT.filter(([, r]) => r.test(t)).map(([id]) => id)
+    if (all && (want.length || /狀況|看|導圖|總覽/.test(t)) || want.length) {
+      const o = ask<Node[]>('trip.overview').filter((n) => all || want.includes(n.id))
+      return { text: o.map((n) => `${n.title}：${n.value}${n.note ? `，${n.note}` : ''}${!all && n.lines.length && n.id !== 'steps' ? `（${n.lines.slice(0, 3).map((l) => l.text).join('；')}）` : ''}`).join('\n') }
     }
     const place = PLACES.find((p) => t.includes(p.name))
     if (/去哪|比較|推薦/.test(t) && !place) {
@@ -87,6 +80,6 @@ export const simulated: Brain = {
     const wish = raw.trim().match(/(?:一定要|必[須须]|想要?|希望).+/)?.[0]
     if (!calls.length && (wish || /https?:\/\//.test(raw))) calls.push({ name: 'hope.add', input: { text: (wish && !/https?:\/\//.test(raw) ? wish.replace(/^(?:一定要|必[須须]|想要?|希望)/, '') : raw.trim()).slice(0, 2000), level: /一定要|必[須须]/.test(raw) ? 'must' : 'want' } })
     if (calls.length) return { text: '我聽到的是這樣，對嗎？', calls }
-    return { text: '這句我還不會。可以試試「五天，兩大一小」「一定要看海」「第二天改輕鬆」「還缺什麼」。' }
+    return { text: '這句我還不會。可以試試「五天，兩大一小」「一定要看海」「第二天改輕鬆」「還缺什麼、花多少」。' }
   },
 }

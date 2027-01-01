@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { festivalCard, type Festival } from '../core/festivals'
+import { glance, PACE, sceneFor } from '../core/glance'
 import { habitText, suggest } from '../core/habits'
 import { placeOf } from '../core/places'
 import type { Shared } from '../core/share'
@@ -6,17 +8,47 @@ import type { Trip } from '../core/types'
 import { Icon, Scene } from './art'
 import { DayTiles } from './family'
 import { shares, type Shares } from './cloud'
-import { copy, dropHabit, isLinked, keepHabit, openShared, query, setLink, shareLink, toast, toggleHabit, useStore } from './store'
-import { Card, Fold, span } from './ui'
+import { copy, dropHabit, isLinked, keepHabit, openFestival, openShared, query, setLink, shareLink, startFestival, toast, toggleHabit, useStore } from './store'
+import { Card, Fold, guess, span } from './ui'
 
-/** 別人打開看到的樣子。 */
+/** 國內或國外、在哪裡，一定貼在圖上。 */
+export const Where = ({ abroad, where }: { abroad: boolean; where: string }) => <span class={`where ${abroad ? 'far' : ''}`}><Icon n={abroad ? 'plane' : 'pick'} size={16} />{abroad ? '國外' : '國內'}<b>{where}</b></span>
+/** 別人分享的行程：首頁的範例、真的分享都用這張卡。 */
+export function TripCard({ x, example, onClick }: { x: Omit<Shared, 'cost' | 'why' | 'wishes' | 'from' | 'v'>; example: boolean; onClick: () => void }) {
+  const g = glance(x)
+  return <button class="ref" onClick={onClick}><Scene kind={placeOf((x.stops[Math.floor((x.stops.length - 1) / 2)] ?? { place: 'taiwan' }).place).scene} seed={x.id} /><Where abroad={g.abroad} where={g.where.join('・')} />{example && <em>範例</em>}
+    <b>{x.name}</b><span class="stars">{g.best.map((b) => <span key={b.name}><Icon n="main" size={16} />{b.name}</span>)}</span><small>{x.plan.length} 天，{g.fit.map((f) => f.text).join('、')}，{PACE[g.pace]}</small></button>
+}
+/** 別人打開看到的樣子：先看吸不吸引我，想細看再往下滑。 */
 export function SharedPage({ x }: { x: Shared }) {
-  const people = x.party.adult + x.party.elder + x.party.kid
+  const people = x.party.adult + x.party.elder + x.party.kid, g = glance(x)
   return <>
-    <header class="hero tall"><Scene kind={placeOf(x.stops[0]?.place ?? 'taiwan').scene} seed="shared" /><div><h1>{x.name}</h1><p>{x.stops.map((s) => s.name).join(' → ')}，{x.plan.length} 天，{people} 人{x.cost && `，約 ${span(x.cost)} 元`}</p></div></header>
+    <header class="hero tall"><Scene kind={placeOf((x.stops[Math.floor((x.stops.length - 1) / 2)] ?? { place: 'taiwan' }).place).scene} seed="shared" /><Where abroad={g.abroad} where={g.where.join('・')} /><div><h1>{x.name}</h1><p>{x.example ? '虛構的範例，給你參考做法' : x.stops.map((s) => s.name).join(' → ')}</p></div></header>
+    {g.best.length > 0 && <div class="best">{g.best.map((b) => <figure key={b.name}><Scene kind={sceneFor(b.name, b.place)} seed={`b${b.name}`} /><Icon n={guess(b.name) === 'main' ? 'main' : guess(b.name)} size={34} /><figcaption>{b.name}{b.day && <small>第 {b.day} 天</small>}</figcaption></figure>)}</div>}
+    <ul class="glance">
+      <li><Icon n="daily" size={26} /><b>{x.plan.length} 天</b><small>{people} 人</small></li>
+      <li><Icon n={g.fit[0]!.icon} size={26} /><b>{g.fit[0]!.text}</b><small>{g.fit.slice(1).map((f) => f.text).join('、')}</small></li>
+      <li><Icon n="coin" size={26} /><b>{x.cost && people ? `${span([x.cost[0] / people, x.cost[1] / people])}` : '沒有寫'}</b><small>{x.cost ? '元，每人約' : '花費'}</small></li>
+      <li><span class="pace" aria-hidden="true">{[1, 2, 3].map((n) => <i key={n} class={n <= g.pace ? 'on' : ''} />)}</span><b>{PACE[g.pace]}</b><small>{g.paceWhy}</small></li>
+    </ul>
+    <h2>每天做什麼</h2>
     <DayTiles plan={x.plan} />
     {x.why.length > 0 && <Fold title="為什麼這樣排" icon="log">{x.why.map((d, i) => <div class="why" key={i}><b>{d.choice}</b>{d.reason && <span>{d.reason}</span>}{d.rejected && <small>沒選：{d.rejected}</small>}</div>)}</Fold>}
-    <div class="bottom"><button class="primary" onClick={() => copy(x)}><Icon n="plus" />複製成我的行程</button><button onClick={() => openShared(null)}>關掉</button></div>
+    <div class="bottom"><button class="primary" onClick={() => copy(x)}><Icon n="plus" />用這個當我的行程</button><button onClick={() => openShared(null)}>只是看看</button></div>
+  </>
+}
+/** 節慶先看再決定。地點和日期是綁在一起的。 */
+export function FestivalPage({ f }: { f: Festival }) {
+  const c = festivalCard(f), p = placeOf(f.place)
+  return <>
+    <header class="hero tall"><Scene kind={p.scene} seed="fest" look={f.look} /><Where abroad={c.abroad} where={c.where} /><div><h1>{f.name}</h1><p>{f.wish}</p></div></header>
+    <ul class="glance">
+      <li><Icon n="daily" size={26} /><b>{c.dates}</b><small>{f.when ?? (f.fixed ? '日期已公布' : '日期是估計')}</small></li>
+      <li><Icon n="clock" size={26} /><b>{f.days} 天</b><small>建議，可以改</small></li>
+      <li><Icon n="plane" size={26} /><b>{p.hours ? `飛 ${p.hours[0] === p.hours[1] ? p.hours[0] : p.hours.join('–')} 小時` : '不用出國'}</b><small>{p.entryNote}</small></li>
+      <li><Icon n="coin" size={26} /><b>想省錢</b><small>{f.cheap}</small></li>
+    </ul>
+    <div class="bottom"><button class="primary" onClick={() => void startFestival(f)}><Icon n="plus" />用這個開始規劃</button><button onClick={() => openFestival(null)}>只是看看</button></div>
   </>
 }
 export function Share({ trip }: { trip: Trip }) {

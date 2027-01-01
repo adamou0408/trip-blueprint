@@ -1,0 +1,47 @@
+import { placeOf } from './places'
+import type { Shared } from './share'
+
+type Seen = Pick<Shared, 'party' | 'groups' | 'stops' | 'plan' | 'spots'>
+export interface Glance {
+  abroad: boolean
+  /** 日本・大阪 */
+  where: string[]
+  /** 適合誰 */
+  fit: { icon: string; text: string }[]
+  /** 最多三個亮點，以及排在第幾天、在哪裡 */
+  best: { name: string; day: number | null; place: string }[]
+  /** 1 輕鬆、2 剛好、3 很滿；由每天的安排算出來 */
+  pace: 1 | 2 | 3
+  paceWhy: string
+}
+export const PACE = { 1: '輕鬆', 2: '剛好', 3: '很滿' } as const
+/** 第幾天在哪一站，0 開始。 */
+const stopOn = (x: Seen, day: number) => { let n = 0; for (const s of x.stops) { n += s.nights; if (day < n) return s.place } return x.stops.at(-1)?.place ?? 'taiwan' }
+/** 亮點配哪張圖：看名字，看不出來就用當地的風景。 */
+export const sceneFor = (name: string, place: string) => (/海|島|水族|竹筏|燈塔|浮潛/.test(name) ? 'sea' : /山|步道|湖/.test(name) ? 'peak' : /樂園|市集|博物|美術|科學|商店|夜景|百貨/.test(name) ? 'city' : placeOf(place).scene) as 'sea' | 'peak' | 'city'
+/** 別人的行程，一眼看出吸不吸引我。只整理行程裡有的，不加形容。 */
+export function glance(x: Seen): Glance {
+  const dayOf = (name: string) => x.plan.findIndex((d) => d.title.includes(name) || d.items.some((i) => i.title.includes(name)))
+  const best: Glance['best'] = []
+  const add = (name: string, day: number) => { if (best.length < 3 && !best.some((b) => b.name === name || (day >= 0 && b.day === day + 1 && x.plan[day]!.title === name))) best.push({ name, day: day < 0 ? null : day + 1, place: day < 0 ? x.stops[0]?.place ?? 'taiwan' : stopOn(x, day) }) }
+  // 一定要去而且真的排進去的最優先，再來是重點日、想去的
+  const must = x.spots.filter((s) => s.kind === 'must')
+  for (const s of must) if (dayOf(s.name) >= 0) add(s.name, dayOf(s.name))
+  x.plan.forEach((d, i) => { if (d.kind === 'main') add(d.title, i) })
+  for (const s of [...must, ...x.spots]) add(s.name, dayOf(s.name))
+  const busy = x.plan.filter((d) => d.kind === 'main' || d.kind === 'move').length, n = Math.max(1, x.plan.length)
+  const { kid, elder } = x.party, has = (g: string) => x.groups.includes(g)
+  const countries = [...new Set(x.stops.map((s) => placeOf(s.place).name))]
+  const fit: Glance['fit'] = []
+  if (elder) fit.push({ icon: 'elder', text: '帶長輩' })
+  if (kid) fit.push({ icon: 'kid', text: '帶小孩' })
+  if (!elder && !kid) fit.push({ icon: 'adult', text: '大人同行' })
+  if (has('families')) fit.push({ icon: 'families', text: '多個家庭' })
+  if (has('drive')) fit.push({ icon: 'drive', text: '會開車' })
+  if (has('mountain')) fit.push({ icon: 'mountain', text: '能走山路' })
+  return {
+    abroad: x.stops.some((s) => s.place !== 'taiwan'),
+    where: countries.length === 1 ? [...new Set([countries[0]!, ...x.stops.map((s) => s.name)])].slice(0, 3) : countries, fit, best,
+    pace: busy / n > 0.8 ? 3 : busy / n > 0.55 ? 2 : 1, paceWhy: `${x.plan.length} 天裡有 ${x.plan.length - busy} 天輕鬆或休息`,
+  }
+}
