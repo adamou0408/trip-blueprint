@@ -12,7 +12,7 @@ const hour = (at: string) => new Date(at).toLocaleTimeString('zh-TW', { hour: '2
 /** 查到就寫幾點查的；還沒有預報就用往年平均，查不到就說查不到。 */
 export function WeatherChip({ sky }: { sky: SkyNow }) {
   const d = sky.today
-  if (d) return <span class="skybox"><span class={`sky ${isWet(d) ? 'mid' : ''}`}><Icon n={SKY[d.sky][0]} size={20} />{SKY[d.sky][1]} <b>{d.low === d.high ? d.low : `${d.low}–${d.high}`}°</b></span><small>{d.wet && `${d.wet.from} 到 ${d.wet.to}，`}{sky.ask?.name}，{hour(sky.asked)} 查</small><small><a href={WEATHER_BY.url} target="_blank" rel="noreferrer">{WEATHER_BY.name}</a> <a href={WEATHER_BY.licenceUrl} target="_blank" rel="noreferrer">{WEATHER_BY.licence}</a>，整理過</small></span>
+  if (d) return <span class="skybox"><span class={`sky ${isWet(d) ? 'mid' : ''}`}><Icon n={SKY[d.sky][0]} size={20} />{SKY[d.sky][1]} <b>{d.low === d.high ? d.low : `${d.low}–${d.high}`}°</b></span><small>{d.wet && `大約 ${d.wet.from} 到 ${d.wet.to}，`}{sky.ask?.name}，{hour(sky.asked)} 查</small><small><a href={WEATHER_BY.url} target="_blank" rel="noreferrer">{WEATHER_BY.name}</a> <a href={WEATHER_BY.licenceUrl} target="_blank" rel="noreferrer">{WEATHER_BY.licence}</a>，整理過</small></span>
   if (sky.state === 'wait') return <span class="sky none">查天氣…</span>
   if (sky.state === 'off') return <span class="sky none"><Icon n="cloud" size={20} />現在查不到天氣</span>
   if (sky.state === 'lost') return <span class="skybox"><span class="sky none"><Icon n="cloud" size={20} />沒查天氣</span><small>「{sky.ask!.name}」在哪個城市？</small></span>
@@ -31,7 +31,7 @@ export function PlanB({ trip, sky, at, edit, ahead = false }: { trip: Trip; sky:
   if (ahead && !warn && !just) return null
   return <section class="planb" aria-label="計畫要改">
     {just && !why && <p class="just"><Icon n="check" size={20} /><span>改好了：{just.summary}</span>{edit && <button onClick={() => act('trip.undo', { id: just.id })}><Icon n="undo" size={18} />復原</button>}</p>}
-    {warn && !why && !just && <button class="wide rainy" onClick={() => setWhy('rain')}><Icon n={SKY[sky.today!.sky][0]} size={26} /><span>{ahead ? '明天' : ''}{sky.today!.wet!.from} 起{SKY[sky.today!.sky][1]}</span><b>看怎麼改</b></button>}
+    {warn && !why && !just && <button class="wide rainy" onClick={() => setWhy('rain')}><Icon n={SKY[sky.today!.sky][0]} size={26} /><span>{ahead ? '明天' : ''}大約 {sky.today!.wet!.from} 起{SKY[sky.today!.sky][1]}</span><b>看怎麼改</b></button>}
     {!ahead && <div class="whys" role="group" aria-label="計畫有變">{!(warn && !why && !just) && <button aria-pressed={why === 'rain'} onClick={() => setWhy(why === 'rain' ? null : 'rain')}><Icon n="umbrella" size={22} />下雨了</button>}<button aria-pressed={why === 'tired'} onClick={() => setWhy(why === 'tired' ? null : 'tired')}><Icon n="rest" size={22} />有人累了</button></div>}
     {why && <div class="plans">{list.length ? list.map((p) => <button key={p.id} onClick={() => use(p)}><span class="pic"><Icon n={p.icon} size={30} /></span><span><b>{p.label}</b>{p.lines.map((l) => <span class="chg" key={l.time + l.was}><time>{l.time}</time>{l.was && <s>{l.was}</s>}{l.was && <Icon n="next" size={14} />}{l.now}</span>)}<small>{p.note}</small></span></button>) : <p class="hint">{why === 'rain' ? '今天剩下的不怕雨，或已經訂好了，不用改。' : '剩下的都訂好了，沒有能改的。'}</p>}
       {list.length > 0 && <p class="fine">{edit ? '點一個就改好，可以復原。' : '點一個，提議給大家。'}照規則從你們的行程挑的，還不是 AI 想的</p>}{ahead && <button class="text" onClick={() => setWhy(null)}>先不改</button>}</div>}

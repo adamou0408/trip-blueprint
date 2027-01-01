@@ -40,8 +40,8 @@ try {
   const page = await open(), btn = (name, exact = true) => page.getByRole('button', { name, exact })
   const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/旅途-${name}.png`, fullPage: true })
   const wide = async (at) => { const w = await page.evaluate(() => document.documentElement.scrollWidth); if (w > 390) fail(`${at}左右超出：${w}`) }
-  await page.getByText('14:00 起會下雨').waitFor(); await page.getByText('台北，').waitFor(); await wide('天氣'); await shot('1會下雨')
-  await btn('14:00 起會下雨', false).click(); await btn('改成室內市集', false).waitFor(); await wide('改法'); await shot('2怎麼改')
+  await page.getByText('大約 14:00 起會下雨').waitFor(); await page.getByText('台北，').waitFor(); await wide('天氣'); await shot('1會下雨')
+  await btn('大約 14:00 起會下雨', false).click(); await btn('改成室內市集', false).waitFor(); await wide('改法'); await shot('2怎麼改')
   await btn('改成室內市集', false).click(); await page.getByText('改好了').waitFor(); await page.getByText('等一下 14:30 室內市集').waitFor(); await wide('改好'); await shot('3改好了')
   await page.locator('.just').getByRole('button', { name: '復原' }).click(); await page.getByText('等一下 14:30 海灘').waitFor()
   await btn('有人累了').click(); await btn('先休息一小時', false).waitFor(); await shot('4累了'); await btn('先休息一小時', false).click(); await page.locator('.nextup h2', { hasText: '休息' }).waitFor()

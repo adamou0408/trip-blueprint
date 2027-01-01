@@ -67,14 +67,15 @@ export function daysOf(hours: Hour[], zone: string): DaySky[] {
   const out: DaySky[] = []
   for (const [date, all] of by) {
     if (Math.max(...all.map((x) => x.from + x.h)) < 18) continue
-    const light = all.filter((x) => x.from + x.h > 7 && x.from < 21), use = light.length ? light : all
+    // 幾天後的預報一段六小時，大半在半夜的不算白天
+    const light = all.filter((x) => Math.min(x.from + x.h, 21) - Math.max(x.from, 7) >= x.h / 2), use = light.length ? light : all, [a, b] = light.length ? [7, 21] : [0, 24]
     const wet = use.filter((x) => x.mm >= (x.h === 1 ? 0.3 : 1)), has = (r: RegExp) => wet.some((x) => r.test(x.code))
     const clear = use.filter((x) => /^(clearsky|fair)/.test(x.code)).reduce((n, x) => n + x.h, 0), total = use.reduce((n, x) => n + x.h, 0)
     const temps = all.map((x) => x.temp)
     out.push({
       date, sky: has(/thunder/) ? 'storm' : has(/snow|sleet/) ? 'snow' : wet.length ? 'rain' : clear * 2 >= total ? 'sun' : 'cloud',
       low: Math.round(Math.min(...temps)), high: Math.round(Math.max(...temps)),
-      wet: wet.length ? { from: clock(Math.min(...wet.map((x) => x.from))), to: clock(Math.max(...wet.map((x) => x.from + x.h))) } : null,
+      wet: wet.length ? { from: clock(Math.max(a, Math.min(...wet.map((x) => x.from)))), to: clock(Math.min(b, Math.max(...wet.map((x) => x.from + x.h)))) } : null,
     })
   }
   return out

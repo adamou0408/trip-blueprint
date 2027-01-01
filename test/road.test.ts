@@ -105,6 +105,10 @@ describe('天氣', () => {
     expect(h).toHaveLength(2); expect(daysOf(h, 'UTC')).toEqual([])
     expect(hoursOf({})).toEqual([]); expect(hoursOf(null)).toEqual([])
   })
+  it('幾天後一段六小時：大半在半夜的雨不算白天下雨', () => {
+    const six = (wet: number) => daysOf(hoursOf(met([2, 8, 14, 20].map((h) => [`2027-04-02T${String(h).padStart(2, '0')}:00:00Z`, 10, h === wet ? 5 : 0, 'rain', 6]))), 'UTC')[0]
+    expect([six(2)!.wet, six(20)!.wet]).toEqual([null, null]); expect(six(14)!.wet).toEqual({ from: '14:00', to: '20:00' })
+  })
   it('每天查住的那一站，位置只到小數一位', () => {
     const t = run(small(), 'stops.set', { stops: [{ place: 'japan', name: '京都', nights: 2 }, { place: 'usa', name: '紐約', nights: 1 }] })
     expect([1, 2, 3, 4].map((n) => stopOn(t, n)!.name)).toEqual(['京都', '京都', '紐約', '紐約'])
