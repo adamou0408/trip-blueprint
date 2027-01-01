@@ -90,12 +90,18 @@ try {
     await tap(btn('大人 1走不久'))
     await done('3需求')
     // 一段一段：AI 找選項、選一個、去訂、貼確認信
-    await tap(btn('AI 幫我找選項')); await btn('選這個').first().waitFor(); await noOverflow('選項'); await shot('4選項')
-    const before = await page.locator('.cost.big b').innerText(); await tap(btn('選這個').nth(1)); if (await page.locator('.cost.big b').innerText() !== before) errors.push('示範的價格算進花費')
+    // 不跨國的直接推薦一種走法；跨國的 AI 先找班次。都只看到一個，其他收著
+    const one = page.locator('.slots .bestone')
+    if (place === '日本') await tap(btn('AI 幫我找選項'))
+    await one.waitFor(); if (await one.count() !== 1 || await one.locator('.bestrest').isVisible()) errors.push(`${place}交通不是只推薦一個`)
+    await noOverflow('選項'); await shot('4選項'); await one.locator('.bestmore > summary').click(); await noOverflow('其他選項'); await shot('4其他選項'); await one.locator('.bestmore > summary').click()
+    const before = await page.locator('.cost.big b').innerText(); await tap(one.locator('button.primary')); if (await page.locator('.cost.big b').innerText() !== before) errors.push('示範的價格算進花費')
     await tap(page.locator('.slots .head').first()); await page.locator('a', { hasText: '去訂' }).waitFor(); await shot('4去訂'); await tap(btn('訂好了，記下來'))
     await page.getByLabel('貼上確認信').fill('訂單編號 8823910457\n總金額 TWD 9,800\n2027年3月25日 前可免費取消'); taps++; await noOverflow('確認信'); await shot('4確認信')
     await tap(btn('存起來')); await page.getByText('訂好 1/').waitFor(); await page.getByText('免費取消', { exact: false }).first().waitFor()
     if (await page.evaluate(() => JSON.stringify(localStorage).includes('8823910457'))) errors.push('訂單編號被存下來')
+    // 到了當地：每一站都先推薦好，一個按鈕照用，重新整理還在
+    const around = page.locator('.around'); await tap(around.locator('button.primary.wide')); await around.getByText('選好了').waitFor(); await noOverflow('當地移動'); await shot('4當地移動')
     await fold('直接填總額')
     for (const [k, v] of [['交通', '8000'], ['住宿', '12000']]) { await page.getByLabel(`${k}金額`).fill(v); await tap(page.locator('.costrow', { hasText: k }).getByRole('button', { name: '已訂' })) }
     await done('4交通')

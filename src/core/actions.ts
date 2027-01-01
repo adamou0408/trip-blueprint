@@ -23,6 +23,7 @@ import { isSortField, sortField } from './sort'
 import { boardError, pickOf } from './best'
 import { kindOf, topicAt } from './topics'
 import { savings, savingView } from './saving'
+import { driveAsk, LEG_RIDES, rideBoard, type Ride } from './ride'
 import { budget, range, statusOf } from './status'
 import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, stationName as nameOf, STATIONS, templateOf } from './template'
 import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
@@ -83,7 +84,7 @@ const known = z.enum(['checked', 'rule', 'estimate', 'none'])
 const board = z.object({
   topic: z.string().max(80), pick: z.string().max(60), unknown: z.array(text(60)).max(8).default([]), sim: z.literal(true).optional(),
   options: z.array(z.object({
-    id: z.string().min(1).max(60), name, why: text(80).min(1), no: text(60).default(''), price: span.nullable().default(null), save: span.nullable().optional(), mins: span.nullable().default(null), known: known.default('none'),
+    id: z.string().min(1).max(60), name, why: text(80).min(1), no: text(60).default(''), price: span.nullable().default(null), per: text(10).optional(), save: span.nullable().optional(), mins: span.nullable().default(null), known: known.default('none'),
     marks: z.array(z.object({ text: text(60).min(1), known, tone: z.enum(['good', 'bad']).optional(), src: source.optional() })).max(8).default([]),
   })).min(1).max(12),
 })
@@ -110,6 +111,7 @@ function touch(trip: Trip, from: StationId) {
   for (const r of Object.values(trip.replies)) r.stale = true
   // 日期、路線、人數變了，照舊條件查的班次和住宿不能再採用
   if (from === 'pick' || from === 'route') trip.drafts = trip.drafts.filter((d) => !d.field.startsWith('offer:'))
+  if (from === 'pick' || from === 'route' || from === 'needs') trip.drafts = trip.drafts.filter((d) => d.field !== 'ride')
 }
 /** 還沒查價的項目依最新條件重算；查過或訂好的不動。 */
 function reestimate(trip: Trip) {
@@ -443,7 +445,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'offer.add': def({
     title: '記下一個交通或住宿選項', level: 'write', roles: PC,
-    input: z.object({ slot: z.string().max(60), title: name, price: money.nullable().default(null), mins: z.number().int().min(0).max(6000).nullable().default(null), refund: z.enum(['free', 'no', '']).default(''), until: date.default(''), note: text(120).default(''), url: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]).default(''), pick: z.boolean().default(false), sim: z.literal(true).optional() }),
+    input: z.object({ slot: z.string().max(60), title: name, price: money.nullable().default(null), mins: z.number().int().min(0).max(6000).nullable().default(null), refund: z.enum(['free', 'no', '']).default(''), until: date.default(''), note: text(120).default(''), url: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]).default(''), pick: z.boolean().default(false), ride: z.enum(LEG_RIDES.map(([x]) => x) as [Ride, ...Ride[]]).optional(), best: z.literal(true).optional(), why: text(80).optional(), no: text(60).optional(), sim: z.literal(true).optional() }),
     run(t, { pick, ...i }, ctx) {
       const s = slotsOf(t).find((x) => x.id === i.slot)
       if (!s) throw new ActionError('invalid', '路線裡沒有這一段')
@@ -528,6 +530,10 @@ export const ACTIONS: Record<string, Action> = {
     run(t, i) { const o = find(t.eats, i.id, '選項'); if (o.state === 'picked' && releaseEat(t, o)) clearItemChecks(t, o.item); t.eats = t.eats.filter((x) => x !== o); return `拿掉：${o.title}` },
   }),
   // ── 全部看過，推薦一個 ──
+  'ride.look': def({
+    title: '每一站當地怎麼移動，照手上的資料先推薦一個', level: 'read', roles: ALL, input: none,
+    run: (t) => ({ boards: t.stops.map((s) => rideBoard(t, s)), /** 有人能開車就會改成租車的地方 */ drive: driveAsk(t) }),
+  }),
   'best.set': def({
     title: '全部看過，推薦一個', level: 'write', roles: PC, input: z.object({ boards: z.array(board).min(1).max(60) }),
     run(t, i, ctx) {

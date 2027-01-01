@@ -64,7 +64,7 @@ try {
   const base = await row(); const plan = [{ id: 'd1', kind: 'main', title: '看海', note: '', cost: {}, items: [] }]
   await m.sql('UPDATE trips SET data = $1, version = version + 1', [JSON.stringify({ ...base, version: undefined, plan, stops: [{ id: 's', place: 'taiwan', name: '花蓮', nights: 6 }] })])
   await page.reload(); await tab('分享'); await btn('傳連結給別人').click(); const pub = await link()
-  const other = await phone(pub); await other.getByText('花蓮', { exact: true }).waitFor(); await other.getByRole('button', { name: '用這個當我的行程' }).click(); await other.getByText('參考「').waitFor()
+  const other = await phone(pub); await other.locator('.tour ol').getByText('花蓮', { exact: true }).waitFor(); await other.getByRole('button', { name: '用這個當我的行程' }).click(); await other.getByText('參考「').waitFor()
   await page.reload(); await tab('分享'); await page.getByText('個人拿去用了').waitFor(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/分享頁真.png` })
   await btn('全部收回').click(); await page.getByText('都打不開了').waitFor()
   const gone = await phone(pub); await gone.getByText('這個分享已經收回').waitFor()

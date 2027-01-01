@@ -3,9 +3,10 @@ import { ActionError, confirm, createTrip, draftEffect, execute, oldWish, seenOf
 import { playExample } from '../core/examples'
 import { fillDrafts } from '../core/helper'
 import { sortDrafts } from '../core/sort'
-import { festivalOf, type Festival } from '../core/festivals'
+import { type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
+import { moodOf } from '../core/mood'
 import { copyShared, shareOf, type Shared } from '../core/share'
 import { dropDrafts } from './draft'
 import { dropShots, sweepShots } from './shots'
@@ -124,7 +125,7 @@ export async function startFestival(f: Festival) {
   act('trip.setStart', { start: f.from })
   act('hope.add', { text: f.wish, level: 'must' })
 }
-export const lookOf = (t: Trip) => festivalOf(t)?.look
+export const lookOf = (t: Trip) => moodOf(t).look
 /** 看範例只是看看，和打開別人的分享一樣，按了複製才會存。 */
 export const openExample = (id: string) => { sharedToken = ''; openShared({ ...shareOf(playExample(id, ctx(), 'daily'), true), id: `example-${id}` }) }
 export const openFestival = (festival: Festival | null) => set({ festival })

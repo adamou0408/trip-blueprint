@@ -1,4 +1,4 @@
-import { demoOffers, slotsOf } from './book'
+import { demoOffers, isGround, slotsOf } from './book'
 import { demoEats, mealField, mealsOf } from './eat'
 import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
@@ -29,7 +29,7 @@ export function fillDrafts(t: Trip): DraftIn[] {
     field: 'spots', title: '可以去的地方', why: `從範例「${from!.name}」挑的，還沒查開放時間`,
     options: picks.map((s) => ({ label: s.name, note: s.rain ? '下雨也能去' : '', calls: [{ name: 'spot.add', input: { name: s.name, kind: 'must', rain: s.rain, note: '範例挑的，開放時間還沒查' } }], sources: [] })),
   })
-  for (const s of slotsOf(t)) if (todo.has(`offer:${s.id}`)) out.push({
+  for (const s of slotsOf(t)) if (todo.has(`offer:${s.id}`) && !isGround(s)) out.push({
     field: `offer:${s.id}`, title: s.name, why: '示範的選項和價格，不是真的查到的',
     options: demoOffers(t, s).map((o) => ({ label: o.title, note: o.note ?? '', calls: [{ name: 'offer.add', input: o }], sources: [] })),
   })
@@ -54,5 +54,5 @@ export function fillDrafts(t: Trip): DraftIn[] {
 function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
 }
-/** 要真的 AI 才查得到的格子。 */
-export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }
+/** 要真的 AI 才查得到的格子。怎麼移動已經先推薦了，不算缺。 */
+export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id) && f.id !== 'ride' && !slotsOf(t).some((s) => isGround(s) && f.id === `offer:${s.id}`)).map((f) => f.name) }
