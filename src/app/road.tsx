@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import type { Mine } from '../core/duty'
 import { addDays, type Now } from '../core/road'
 import type { Item, Trip } from '../core/types'
-import { stopOn } from '../core/weather'
+import { stayOn } from '../core/weather'
 import { Icon } from './art'
 import { PlanB, WeatherChip } from './planb'
 import { useSky } from './sky'
@@ -27,7 +27,7 @@ function NextCard({ trip, day, i, minutes, mine }: { trip: Trip; day: number; i:
     {i.onDay.length > 0 && <div class="carry">{i.onDay.map((x) => { const k = `${i.id}${x}`, on = packed.has(k); return <button key={x} role="checkbox" aria-checked={on} class={on ? 'on' : ''} onClick={() => { if (on) packed.delete(k); else packed.add(k); tick((n) => n + 1) }}><Icon n={on ? 'check' : 'bag'} size={26} />{x}</button> })}</div>}
     {mine?.goal && <Drive goal={mine.goal} />}
     <button class={`wide ${mine?.goal ? 'then-done' : 'primary big'}`} onClick={() => act('item.mark', { id: i.id, state: 'done' })}><Icon n="check" size={28} />做完了</button>
-    {!mine?.simple && <div class="tools"><a href={mapsLink(`${i.title} ${stopOn(trip, day)?.name ?? ''}`)} target="_blank" rel="noreferrer"><Icon n="map" />怎麼去</a>
+    {!mine?.simple && <div class="tools"><a href={mapsLink(`${i.title} ${stayOn(trip, day)?.name ?? ''}`)} target="_blank" rel="noreferrer"><Icon n="map" />怎麼去</a>
       {i.backup && !i.fixed && <button onClick={() => act('item.useBackup', { id: i.id })}><Icon n="swap" />改去{i.backup.slice(0, 10)}</button>}
       <button onClick={() => act('item.mark', { id: i.id, state: 'skip' })}>跳過</button></div>}
   </section>

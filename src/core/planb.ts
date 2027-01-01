@@ -1,7 +1,8 @@
 import { guess } from './kind'
+import { spotStop, stopOn } from './legs'
 import { nowOf } from './road'
 import type { Day, Item, Spot, Trip } from './types'
-import { isWet, stopOn, type DaySky } from './weather'
+import { isWet, type DaySky } from './weather'
 
 /**
  * 旅途中臨時要改：下雨了，或有人累了。
@@ -28,16 +29,20 @@ const open = (s: Spot, date: string) => !s.closed?.includes(weekday(date))
 const then = (backup: string, when: RegExp) => { const s = backup.split(/[。；]/).find((x) => when.test(x)); return s?.match(/就(?:直接)?(?:改)?(?:成|去|玩)?([^，,]{2,40})/)?.[1]?.trim() ?? '' }
 
 /** 下雨時這件事可以換成什麼。 */
-function indoor(t: Trip, i: Item, date: string, used: Set<string>): { title: string; note: string } | null {
+function indoor(t: Trip, i: Item, here: number, date: string, used: Set<string>): { title: string; note: string } | null {
   const free = (s: Spot | undefined): s is Spot => !!s && s.rain && open(s, date) && !used.has(s.name) && !i.title.includes(s.name)
+  // 在別站的不提；看不出在哪一站的，只有人自己寫成備案才用
+  const near = (s: Spot) => spotStop(t, s) === here, away = (s: Spot | undefined) => { const k = s ? spotStop(t, s) : null; return k !== null && k !== here }
   const named = spotOf(t, i.backup)
+  if (away(named)) return pick()
   if (free(named)) return { title: named.name, note: '原本就排好的備案，下雨也能去' }
   const said = then(i.backup, /雨/)
   if (said && !(named && !open(named, date))) return { title: said, note: '原本就寫好的雨天備案' }
-  const other = t.spots.find((s) => free(s) && !t.plan.some((d) => d.items.some((x) => x.title.includes(s.name))))
-  if (other) return { title: other.name, note: '清單裡下雨也能去的，還沒排進行程' }
+  const other = pick()
+  if (other) return other
   // 備案只寫了一個名字：不知道下雨行不行，照實說
   return i.backup && !/[，。,]/.test(i.backup) && !used.has(i.backup) && !(named && !open(named, date)) ? { title: i.backup.slice(0, 60), note: '原本的備案，還沒查下雨能不能去' } : null
+  function pick() { const o = t.spots.find((s) => free(s) && near(s) && !t.plan.some((d) => d.items.some((x) => x.title.includes(s.name)))); return o ? { title: o.name, note: '清單裡下雨也能去的，還沒排進行程' } : null }
 }
 const skipAll = (day: Day, label: string, list: Item[], add: Adapt['add'] = []): Pick<Plan, 'lines' | 'input'> => ({
   lines: [...add.map((a) => ({ time: a.time, was: '', now: a.title })), ...list.map((i) => ({ time: i.time, was: i.title, now: '不去了' }))],
@@ -50,6 +55,7 @@ export function plansFor(t: Trip, at: string, why: Why, sky: DaySky[] = []): Pla
   if (n.phase !== 'during' || !n.today) return []
   const day = n.today, date = at.slice(0, 10), now = Math.ceil(mins(at.slice(11, 16)) / 5) * 5
   const left = day.items.filter((i) => !t.progress[i.id]), free = left.filter((i) => !i.fixed), out: Plan[] = []
+  const here = stopOn(t, n.day - 1)
   const play = free.filter((i) => guess(i.title) === 'main')
   return (why === 'rain' ? rain() : tired()).slice(0, 3)
 
@@ -58,13 +64,12 @@ export function plansFor(t: Trip, at: string, why: Why, sky: DaySky[] = []): Pla
     const hit = play.filter((i) => !spotOf(t, i.title)?.rain && (!wet || (i.time >= wet.from && i.time < wet.to) || mins(i.time) + 60 > mins(wet.from) && i.time < wet.to))
     const first = hit[0]
     if (!first) return out
-    const used = new Set(day.items.map((i) => spotOf(t, i.title)?.name ?? i.title)), to = hit.flatMap((i) => { const x = indoor(t, i, date, used); if (!x) return []; used.add(x.title); return [{ i, ...x }] })
+    const used = new Set(day.items.map((i) => spotOf(t, i.title)?.name ?? i.title)), to = hit.flatMap((i) => { const x = indoor(t, i, here, date, used); if (!x) return []; used.add(x.title); return [{ i, ...x }] })
     if (to.length) out.push({ id: 'indoor', icon: 'umbrella', label: `改成${to.map((x) => x.title).join('、')}`.slice(0, 40), note: to[0]!.note, lines: to.map((x) => ({ time: x.i.time, was: x.i.title, now: x.title })), input: { day: day.id, label: '下雨，換成備案', edits: to.map((x) => ({ id: x.i.id, title: x.title })), add: [] } })
     // 跟後面的室內行程對調：要住同一站、兩邊都沒訂死、那天沒說會下雨
-    const here = stopOn(t, n.day)?.id
-    for (let k = n.day; k < t.plan.length; k++) {
+        for (let k = n.day; k < t.plan.length; k++) {
       const that = t.plan[k]!, when = sky.find((d) => d.date === addDate(date, k + 1 - n.day))
-      const s2 = stopOn(t, k + 1)?.id
+      const s2 = stopOn(t, k)
       if (s2 !== here || isWet(when) || that.kind === 'move') continue
       const x = that.items.find((i) => !i.fixed && !t.progress[i.id] && spotOf(t, i.title)?.rain && open(spotOf(t, i.title)!, date) && !used.has(spotOf(t, i.title)!.name)), mine = spotOf(t, first.title)
       if (!x || (mine && !open(mine, addDate(date, k + 1 - n.day)))) continue

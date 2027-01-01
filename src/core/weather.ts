@@ -1,5 +1,6 @@
 import facts from '../data/facts.json'
 import { CITIES, findCity, isWholeCountry, whereIs } from './cities'
+import { kmApart, stopOn } from './legs'
 import { addDays } from './road'
 import type { Stop, Trip } from './types'
 
@@ -14,27 +15,30 @@ export type Sky = 'sun' | 'cloud' | 'rain' | 'snow' | 'storm'
 export interface DaySky { date: string; sky: Sky; low: number; high: number; /** 白天會下雨或下雪的時間，當地時間 */ wet: { from: string; to: string } | null }
 export const isWet = (d: Pick<DaySky, 'sky'> | null | undefined) => !!d && d.sky !== 'sun' && d.sky !== 'cloud'
 
-/** 那天晚上住哪一站；最後一天算最後一站。day 從 1 開始。 */
-export function stopOn(t: Pick<Trip, 'stops'>, day: number): Stop | null {
-  let n = 0
-  for (const s of t.stops) { n += s.nights; if (day <= n) return s }
-  return t.stops.at(-1) ?? null
-}
+/** 第 day 天（從 1 開始）住的那一站；哪天住哪一站只在 legs.ts 算。 */
+export const stayOn = (t: Pick<Trip, 'stops'>, day: number): Stop | null => t.stops[stopOn(t, day - 1)] ?? null
+/** 還沒有國家資料的城市，時區照最近的那個城市。 */
+const OTHER: Record<string, string> = Object.fromEntries(Object.entries({
+  'Europe/Paris': '巴黎 尼斯 法國', 'Europe/London': '倫敦 愛丁堡 英國', 'Europe/Madrid': '巴塞隆納 馬德里 西班牙', 'Europe/Berlin': '慕尼黑 柏林 法蘭克福 德國', 'Europe/Vienna': '維也納 薩爾茲堡 哈修塔特 奧地利', 'Europe/Prague': '布拉格 捷克', 'Europe/Budapest': '布達佩斯', 'Europe/Amsterdam': '阿姆斯特丹 荷蘭', 'Europe/Brussels': '布魯塞爾', 'Europe/Lisbon': '里斯本 葡萄牙',
+  'Europe/Athens': '雅典 聖托里尼 希臘', 'Europe/Istanbul': '伊斯坦堡 土耳其', 'Europe/Copenhagen': '哥本哈根', 'Europe/Stockholm': '斯德哥爾摩', 'Europe/Helsinki': '赫爾辛基', 'Atlantic/Reykjavik': '冰島', 'Australia/Sydney': '雪梨 澳洲', 'Australia/Melbourne': '墨爾本', 'Pacific/Auckland': '奧克蘭 皇后鎮 紐西蘭', 'Asia/Dubai': '杜拜', 'Asia/Makassar': '峇里島',
+  'Asia/Manila': '宿霧 長灘島 菲律賓', 'Pacific/Guam': '關島', 'Pacific/Palau': '帛琉', 'Asia/Shanghai': '上海 北京', 'Asia/Phnom_Penh': '吳哥窟', 'Indian/Maldives': '馬爾地夫',
+}).flatMap(([z, names]) => names.split(' ').map((n) => [n, z])))
 /** 那個地方的時區。美加很寬，照經度大概分。 */
 export function zoneOf(s: Pick<Stop, 'place' | 'name' | 'at'>): string {
   const [, lon] = whereIs(s)
   if (s.place === 'usa') return lon < -150 ? 'Pacific/Honolulu' : lon < -114.5 ? 'America/Los_Angeles' : lon < -102 ? 'America/Denver' : lon < -87 ? 'America/Chicago' : 'America/New_York'
   if (s.place === 'canada') return lon < -118 ? 'America/Vancouver' : lon < -102 ? 'America/Edmonton' : lon < -90 ? 'America/Winnipeg' : 'America/Toronto'
+  if (s.place === 'other') { const at = whereIs(s), c = CITIES.filter((x) => x.place === 'other').sort((x, y) => kmApart(x.at, at) - kmApart(y.at, at))[0]!; return OTHER[c.name]! }
   return (facts.zone as Record<string, string>)[s.place] ?? 'Asia/Taipei'
 }
 export interface Ask { day: number; date: string; place: string; /** 查的是哪個城市 */ name: string; /** 名字對不到城市：不猜位置，也不去查 */ lost?: true; /** 緯度、經度，只到小數一位：知道城市就夠，不透露人在哪 */ at: [number, number]; zone: string }
 /** 某一天要查哪裡的天氣；沒有出發日或地點就是 null。 */
 export function askFor(t: Trip, day: number): Ask | null {
-  const s = stopOn(t, day)
+  const s = stayOn(t, day)
   if (!t.start || !s) return null
-  const at = whereIs(s), r = (n: number) => Math.round(n * 10) / 10, far = (c: [number, number]) => (c[0] - at[0]) ** 2 + (c[1] - at[1]) ** 2
+  const at = whereIs(s), r = (n: number) => Math.round(n * 10) / 10
   // 只寫國家的，用主要城市查，並寫清楚是哪個城市
-  const whole = isWholeCountry(s) && !s.at, name = whole ? CITIES.filter((c) => c.place === s.place).sort((x, y) => far(x.at) - far(y.at))[0]?.name ?? s.name : s.name
+  const whole = isWholeCountry(s) && !s.at && s.place !== 'other', name = whole ? CITIES.filter((c) => c.place === s.place).sort((x, y) => kmApart(x.at, at) - kmApart(y.at, at))[0]?.name ?? s.name : s.name
   const lost = !s.at && !whole && !findCity(s.name).some((c) => c.place === s.place)
   return { day, date: addDays(t.start, day - 1), place: s.place, name, at: [r(at[0]), r(at[1])], zone: zoneOf(s), ...(lost ? { lost } : {}) }
 }

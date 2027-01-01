@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTrip, execute, type Ctx } from '../src/core/actions'
 import { simulated, talk } from '../src/core/chat'
+import { CITIES } from '../src/core/cities'
 import { playExample } from '../src/core/examples'
 import type { Plan } from '../src/core/planb'
 import type { Role, Trip, Via } from '../src/core/types'
-import { askFor, daysOf, hoursOf, stopOn, zoneOf, type DaySky } from '../src/core/weather'
+import { askFor, daysOf, hoursOf, stayOn, zoneOf, type DaySky } from '../src/core/weather'
 import { handle, type Env } from '../server/index'
 import { forget, weather } from '../server/weather'
 
@@ -46,6 +47,14 @@ describe('旅途中臨時要改', () => {
     const short = [day(D2, { from: '13:00', to: '15:00' })], dinner = run(t, 'item.update', { id: t.plan[1]!.items[3]!.id, time: '16:00' })
     expect(ask(t, at, 'rain', short).find((p) => p.id === 'later')!.input.edits[0]).toMatchObject({ time: '15:00' })
     expect(ask(dinner, at, 'rain', short).some((p) => p.id === 'later')).toBe(false)
+  })
+  it('好幾站：別站的室內景點和別站的日子都不提', () => {
+    let t = run(small(), 'stops.set', { stops: [{ place: 'taiwan', name: '台南', nights: 2 }, { place: 'taiwan', name: '台北', nights: 1 }] })
+    const at = `${D2}T08:40`, near = (name: string, where: string) => { t = run(t, 'spot.remove', { id: t.spots.find((s) => s.name === name)!.id }); t = run(t, 'spot.add', { name, rain: true, near: where }) }
+    near('室內市集', '台北'); near('美術館', '台北')
+    expect(ask(t, at, 'rain').map((p) => p.id)).toEqual(['skip'])
+    near('室內市集', '台南')
+    expect(ask(t, at, 'rain').map((p) => p.id)).toEqual(['indoor', 'skip'])
   })
   it('公休的不會提；訂好的不會動', () => {
     let t = small()
@@ -111,12 +120,15 @@ describe('天氣', () => {
   })
   it('每天查住的那一站，位置只到小數一位', () => {
     const t = run(small(), 'stops.set', { stops: [{ place: 'japan', name: '京都', nights: 2 }, { place: 'usa', name: '紐約', nights: 1 }] })
-    expect([1, 2, 3, 4].map((n) => stopOn(t, n)!.name)).toEqual(['京都', '京都', '紐約', '紐約'])
+    expect([1, 2, 3, 4].map((n) => stayOn(t, n)!.name)).toEqual(['京都', '京都', '紐約', '紐約'])
     expect(askFor(t, 3)).toMatchObject({ date: '2027-04-04', name: '紐約', at: [40.7, -74], zone: 'America/New_York' })
     // 只寫國家就說是哪個城市；名字對不到的不猜
     expect(askFor(small(), 1)).toMatchObject({ name: '台北' }); expect(askFor(small(), 1)!.lost).toBeUndefined()
     expect(askFor(run(small(), 'stops.set', { stops: [{ place: 'taiwan', name: '秘密海邊', nights: 3 }] }), 1)!.lost).toBe(true)
     expect(zoneOf({ place: 'canada', name: '多倫多' })).toBe('America/Toronto')
+    // 還沒有國家資料的城市也要對，一個都不能漏
+    expect(zoneOf({ place: 'other', name: '巴黎' })).toBe('Europe/Paris')
+    for (const c of CITIES.filter((x) => x.place === 'other')) expect(new Intl.DateTimeFormat('en', { timeZone: zoneOf(c) }).resolvedOptions().timeZone).toBeTruthy()
   })
   describe('伺服器代問', () => {
     beforeEach(() => { forget(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
