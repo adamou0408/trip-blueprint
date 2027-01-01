@@ -123,6 +123,12 @@ try {
     await tap(btn('整理')); const many = await page.locator('.tile').count(); await tap(btn(/^拿掉/, false).first()); await shot('20整理'); await tap(btn('真的拿掉')); await page.waitForFunction((n) => document.querySelectorAll('.tile').length === n - 1, many)
     await tap(page.locator('.fest button', { hasText: '京都櫻花' })); await tap(btn('用這個開始規劃')); await page.getByText('京都櫻花想省錢').waitFor(); await shot('21節慶')
     console.log(`${place}：從排行程、出發到分享都走完`)
+    // AI 先填：選好地方，其他先填成草稿，看過一次採用
+    await tap(btn('返回')); taps = 0
+    await tap(btn('開始一趟旅行')); await tap(page.locator('.big').first()); await tap(btn(`看${place}`)); await tap(btn(`就去${place}`)); await tap(btn('返回'))
+    await tap(btn(/^AI 先幫我填/, false)); await btn(/^採用這/, false).waitFor(); await noOverflow('草稿'); await shot('22草稿')
+    await tap(btn(/^採用這/, false)); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
+    console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
     await page.close()
   }
 } catch (e) { errors.push(String(e).slice(0, 900)) } finally { await browser.close(); await server.close() }

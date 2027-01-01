@@ -117,4 +117,31 @@ describe('伺服器', () => {
     await migrate(m.borrow, migrations())
     expect((await trip()).version).toBe(1)
   })
+  const rpc = async (key: string | undefined, method: string, params: unknown = {}, more: Record<string, string> = {}) => {
+    const r = await handle(new Request('https://x.test/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25', ...(key ? auth(key) : {}), ...more }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), env)
+    const t = await r.text(); return { status: r.status, data: JSON.parse(t.match(/^data: (.*)$/m)?.[1] ?? (t || '{}')) }
+  }
+  const tool = async (key: string, name: string, args: unknown = {}) => { const r = (await rpc(key, 'tools/call', { name, arguments: args })).data.result; return { bad: !!r.isError, v: r.content[0].text as string } }
+  const aiKey = async (t = token) => (await call('POST', `/api/trips/${id}/ai-key`, {}, auth(t))).data.token as string
+  it('AI 從 MCP 進來：看規格、讀行程、交草稿，行程不變', async () => {
+    await act('place.choose', { place: 'japan' }); const key = await aiKey()
+    expect((await rpc(key, 'tools/list')).data.result.tools.map((t: any) => t.name)).toEqual(['list_missing', 'read_trip', 'read_spec', 'submit_drafts'])
+    expect(JSON.parse((await tool(key, 'list_missing')).v).map((f: any) => f.id)).toContain('entry:japan')
+    expect(JSON.parse((await tool(key, 'read_spec', { fields: ['entry:japan'] })).v).actions.map((a: any) => a.name)).toEqual(['entry.set'])
+    const o = { label: '免簽', calls: [{ name: 'entry.set', input: { place: 'japan', visa: '免簽' } }] }
+    expect(await tool(key, 'submit_drafts', { drafts: [{ field: 'entry:japan', title: '日本入境', options: [o] }] })).toMatchObject({ bad: true })
+    expect((await tool(key, 'submit_drafts', { drafts: [{ field: 'entry:japan', title: '日本入境', options: [{ ...o, sources: [{ title: '官網', url: 'https://a.example/', checkedAt: '2027-01-01' }] }] }] })).bad).toBe(false)
+    const t = await trip(); expect([t.entry, t.drafts.length, t.log.at(-1).via]).toEqual([{}, 1, 'ai'])
+  })
+  it('AI 的鑰匙只能走 MCP，畫面的鑰匙也不能走 MCP；收回、換新、網頁來的都擋', async () => {
+    const key = await aiKey()
+    expect((await call('GET', `/api/trips/${id}`, undefined, auth(key))).status).toBe(404); expect((await act('trip.rename', { name: 'x' }, key)).status).toBe(404); expect((await call('POST', `/api/trips/${id}/ai-key`, {}, auth(key))).status).toBe(404)
+    expect([(await rpc(token, 'tools/list')).status, (await rpc(undefined, 'tools/list')).status, (await rpc(key, 'tools/list', {}, { origin: 'https://evil.example' })).status]).toEqual([401, 401, 403])
+    const next = await aiKey(); expect([(await rpc(key, 'tools/list')).status, (await rpc(next, 'tools/list')).status]).toEqual([401, 200])
+    await call('DELETE', `/api/trips/${id}/ai-key`, undefined, auth()); expect((await rpc(next, 'tools/list')).status).toBe(401)
+  })
+  it('家人被收回邀請，他的 AI 也一起進不來', async () => {
+    const { member, t } = await guest(), key = await aiKey(t); expect((await rpc(key, 'tools/list')).status).toBe(200)
+    await act('member.uninvite', { member }); expect(await tool(key, 'list_missing')).toEqual({ bad: true, v: '找不到這趟旅行' })
+  })
 })

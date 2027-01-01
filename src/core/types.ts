@@ -43,6 +43,22 @@ export interface Proposal {
   id: string; by: string; text: string; at: string; status: 'open' | 'accepted' | 'declined'
   on?: string; votes?: Record<string, boolean>; says?: { by: string; text: string; at: string }[]
 }
+/** 一個動作和它的內容。 */
+export interface Call { name: string; input: unknown }
+/** 哪裡查到的、哪天查的。 */
+export interface Source { title: string; url: string; checkedAt: string }
+/** 一個國家的入境規定；空字串是沒查到。 */
+export interface EntryRule { visa: string; stay: string; passport: string; todo: string; checkedAt: string }
+/** AI 填的草稿：人採用之前，行程不會變。options 是空的代表查過但查不到。 */
+export interface Draft {
+  id: string; field: string; title: string; why: string
+  options: { label: string; note: string; calls: Call[]; sources: Source[] }[]
+  by: string; at: string
+  /** 填的時候看到的最後一筆紀錄；之後人改過同一處就要再看一次 */
+  seen: string
+  /** 模擬的 AI 填的 */
+  sim?: true
+}
 export interface Change { path: (string | number)[]; before?: unknown; after?: unknown }
 export interface LogEntry {
   id: string; at: string; by: string; /** 是哪一位；改名後還認得 */ who?: string; role: Role; via: Via; action: string; summary: string; changes: Change[]; undoes?: string
@@ -88,6 +104,14 @@ export interface Trip {
   plan: Day[]
   deadlines: Deadline[]
   proposals: Proposal[]
+  /** AI 填好、等人決定的 */
+  drafts: Draft[]
+  /** 每一格的資料來源 */
+  sources: Record<string, Source[]>
+  /** 各國入境規定 */
+  entry: Record<string, EntryRule>
+  /** 拿哪一國的護照，入境規定跟著它走 */
+  passport: string
   /** 定案：之後只有開團的人能直接改，其他人用提議 */
   settled: { by: string; at: string } | null
   /** 邀請過的旅伴，和他們的回覆 */

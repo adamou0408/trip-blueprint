@@ -1,5 +1,4 @@
-import type { Call } from '../core/actions'
-import type { Trip } from '../core/types'
+import type { Call, Trip } from '../core/types'
 
 /** 先改畫面，再依序送到伺服器；沒網路時排隊，連上後補送。 */
 export type Pending = { name: string; input: unknown; seed: string; seen?: string } | { calls: Call[]; version: number; seed: string }
@@ -60,6 +59,7 @@ export async function share(id: string, cost: boolean): Promise<string> {
   const l = await own(id)
   return `${site()}#trip=${(await api('POST', `/trips/${id}/shares`, { body: { cost }, headers: auth(l) })).token}`
 }
+export const aiKey = async (id: string, on: boolean): Promise<string> => { const l = await own(id); return (await api(on ? 'POST' : 'DELETE', `/trips/${id}/ai-key`, { body: on ? {} : undefined, headers: auth(l) })).token ?? '' }
 export interface Shares { links: number; copies: number }
 export const shares = async (id: string, drop = false): Promise<Shares> => api(drop ? 'DELETE' : 'GET', `/trips/${id}/shares`, { headers: auth(box.links[id]!) })
 export const shared = async (token: string, copied = false) => (await api(copied ? 'POST' : 'GET', '/shared', { headers: { authorization: `Bearer ${token}` } })).shared

@@ -1,6 +1,7 @@
+import { serve } from './mcp'
 import { ids } from '../src/core/ids'
-import { ActionError, clash, confirm, createTrip, execute, upgrade, type Call, type Actor, type Ctx } from '../src/core/actions'
-import type { LogEntry, Role, Trip } from '../src/core/types'
+import { ActionError, clash, confirm, createTrip, execute, upgrade, type Actor, type Ctx } from '../src/core/actions'
+import type { Call, LogEntry, Role, Trip, Via } from '../src/core/types'
 
 /** 存檔只用到這幾個方法，實作在 pg.ts。 */
 export interface Stmt { bind(...v: unknown[]): Stmt; first<T>(): Promise<T | null>; all<T>(): Promise<{ results: T[] }> }
@@ -25,9 +26,9 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 const bearer = (req: Request) => req.headers.get('authorization')?.match(/^Bearer ([\w-]{20,100})$/)?.[1]
 const newToken = () => `${crypto.randomUUID()}${crypto.randomUUID()}`
 /** 沒有鑰匙、鑰匙不對、行程不存在，都回一樣的答案。 */
-async function enter(req: Request, env: Env, id: string): Promise<{ actor: Actor; trip: Trip }> {
+async function enter(req: Request, env: Env, id: string, via: Via = 'screen'): Promise<{ actor: Actor; trip: Trip }> {
   const token = bearer(req)
-  const a = token && await env.DB.prepare('SELECT actor_id, name, role, created_at FROM access WHERE token_hash = ? AND trip_id = ?').bind(await sha(token), id).first<{ actor_id: string; name: string; role: Role; created_at: string }>()
+  const a = token && await env.DB.prepare('SELECT actor_id, name, role, created_at FROM access WHERE token_hash = ? AND trip_id = ? AND via = ?').bind(await sha(token), id, via).first<{ actor_id: string; name: string; role: Role; created_at: string }>()
   const row = a && await env.DB.prepare('SELECT data, version FROM trips WHERE id = ?').bind(id).first<{ data: string; version: number }>()
   if (!a || !row) throw new Http(404, 'not_found', '找不到這趟旅行')
   const data = upgrade(JSON.parse(row.data))
@@ -103,6 +104,32 @@ async function invite(req: Request, env: Env, id: string) {
     if (tries >= 3) throw busy()
   }
 }
+/** 給自己的 AI 一把鑰匙：一人一趟只有一把，做新的舊的就失效，也能收回。資料庫只存雜湊。 */
+async function aiKey(req: Request, env: Env, id: string) {
+  const { actor, trip } = await enter(req, env, id)
+  if (actor.role === 'viewer') throw new ActionError('forbidden', '你沒有這個權限')
+  const drop = env.DB.prepare("DELETE FROM access WHERE trip_id = ? AND actor_id = ? AND via = 'ai'").bind(id, actor.id)
+  if (req.method === 'DELETE') { await env.DB.batch([drop]); return json({ ok: true }) }
+  const token = newToken(), name = trip.members.find((m) => m.id === actor.id)?.name ?? actor.name
+  await env.DB.batch([drop, env.DB.prepare("INSERT INTO access (token_hash, trip_id, actor_id, name, role, created_at, via) VALUES (?, ?, ?, ?, ?, ?, 'ai')").bind(await sha(token), id, actor.id, name, actor.role, new Date().toISOString())])
+  return json({ token }, 201)
+}
+/** AI 從這裡進來（MCP）。鑰匙只認一趟；查詢和填草稿都用同一套功能，其他叫不動。 */
+async function mcp(req: Request, env: Env) {
+  // 網頁不該連進來，帶 Origin 的一律不收，擋掉惡意網站借用這台電腦的位址
+  if (req.headers.has('origin')) throw new Http(403, 'forbidden', '只給 AI 程式使用')
+  const token = bearer(req)
+  const row = token && await env.DB.prepare("SELECT trip_id FROM access WHERE token_hash = ? AND via = 'ai'").bind(await sha(token)).first<{ trip_id: string }>()
+  if (!row) return new Response(JSON.stringify({ error: 'unauthorized', message: '鑰匙不對或已經收回' }), { status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer', 'cache-control': 'no-store' } })
+  return serve(req, async (name, input) => {
+    for (let tries = 0; ; tries++) {
+      const { actor, trip } = await enter(req, env, row.trip_id, 'ai')
+      const r = execute(trip, name, input, { ...ctx(actor), via: 'ai' })
+      if (r.trip.version === trip.version || await save(env, trip, r.trip)) return r.result
+      if (tries >= 3) throw busy()
+    }
+  })
+}
 /** 分享：做連結、看被複製幾次、全部收回。權限和內容都由「做出分享版」決定。 */
 async function shares(req: Request, env: Env, id: string) {
   const { cost } = req.method === 'POST' ? await body(req) : {}
@@ -139,9 +166,11 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
     if (path === '/api/shared' && (req.method === 'GET' || req.method === 'POST')) return await shared(req, env)
-    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares)$/)
+    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key)$/)
     if (s?.[2] === 'invites' && req.method === 'POST') return await invite(req, env, s[1]!)
     if (s?.[2] === 'shares' && ['GET', 'POST', 'DELETE'].includes(req.method)) return await shares(req, env, s[1]!)
+    if (s?.[2] === 'ai-key' && ['POST', 'DELETE'].includes(req.method)) return await aiKey(req, env, s[1]!)
+    if (path === '/api/mcp') return await mcp(req, env)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
     if (m && !m[2] && req.method === 'GET') { const { trip, actor } = await enter(req, env, m[1]!); if (new URL(req.url).searchParams.get('have') === String(trip.version)) return json({ same: true }); return json({ trip, me: { id: actor.id, role: actor.role } }) }
     if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)

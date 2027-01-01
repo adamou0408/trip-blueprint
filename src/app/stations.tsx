@@ -9,6 +9,7 @@ import { kmOf, PLACES, placeOf } from '../core/places'
 import type { budget } from '../core/status'
 import { checksFor, dueOf, isMust, OPEN_STATIONS, prepChecks, templateOf } from '../core/template'
 import type { Age, Care, CostKey, Day, DayKind, Item, Trip, Wish } from '../core/types'
+import { EntryCards } from './desk'
 import { Icon, Scene, WishArt } from './art'
 import { Discuss, openTalks } from './discuss'
 import { WorldMap } from './map'
@@ -135,6 +136,7 @@ export function Needs({ trip, edit }: P) {
           {who === m.id && edit && <><input class="name" aria-label={`${m.name}的稱呼`} maxLength={60} value={m.name} onChange={(e) => act('member.update', { member: m.id, name: e.currentTarget.value.trim() || m.name })} /><AddLine label={`補充${m.name}的需求`} draft={`need${m.id}`} placeholder="還有什麼要注意" onAdd={(x) => m.needs.includes(x) || put(x)} /><p class="fine">用稱呼就好，不要填證件號碼。</p></>}</div>}
       </section> })}
     </Card>
+    <EntryCards trip={trip} edit={edit} />
     <Fold title="這趟有什麼狀況" icon="route"><div class="groups">{templateOf(trip.template).groups.map((g) => { const on = trip.groups.includes(g.id); return <button key={g.id} disabled={!edit} aria-pressed={on} onClick={() => act('groups.set', { groups: on ? trip.groups.filter((x) => x !== g.id) : [...trip.groups, g.id] })}><Icon n={g.id} size={30} /><span>{g.name}</span></button> })}</div></Fold>
   </>
 }
@@ -278,13 +280,14 @@ function ItemView({ item: i, edit, where }: { item: Item; edit: boolean; where: 
 }
 
 /** 漏了就走不成的事集中在這裡，寫清楚什麼時候前要做好；其他只是看一眼。 */
-export function Ready({ trip }: P) {
+export function Ready({ trip, edit }: P) {
   const prep = prepChecks(trip)
   const days = trip.plan.map((d, n) => ({ d, n, list: prep.filter((p) => p.day === n) })).filter((x) => x.list.length)
   const all = OPEN_STATIONS.flatMap((s) => checksFor(trip, s))
   const must = all.filter(isMust).map((c) => ({ ...c, due: dueOf(trip, c.id) })), rest = all.filter((c) => !isMust(c))
   const left = prep.filter((c) => !trip.checks[c.id]).length
   return <>
+    <EntryCards trip={trip} edit={edit} />
     {must.length > 0 && <Card title="漏了就走不成" icon="alert"><p class="hint">做好一件勾一件，不用一次做完</p><Checks trip={trip} list={must} /></Card>}
     {days.length > 0 && <Fold title={`每天的準備，還有 ${left} 件`} icon="daily">{days.map(({ d, n, list }) => <details key={d.id} class="prep"><summary><b class={`num ${d.kind}`}>{n + 1}</b>{d.title}<span class="mid">{list.filter((c) => !trip.checks[c.id]).length || <Icon n="check" size={18} />}</span></summary><Checks trip={trip} list={list} /></details>)}</Fold>}
     {rest.length > 0 && <Fold title="看一眼就好，不用勾" icon="hint"><ul class="plainlist">{rest.map((c) => <li key={c.id}>{c.text}</li>)}</ul></Fold>}

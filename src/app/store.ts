@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ActionError, confirm, createTrip, execute, oldWish, seenOf, upgrade, type Ctx, type Preview } from '../core/actions'
+import { ActionError, confirm, createTrip, draftEffect, execute, oldWish, seenOf, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
+import { fillDrafts } from '../core/helper'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
@@ -9,7 +10,7 @@ import { dropDrafts } from './draft'
 import { dropShots, sweepShots } from './shots'
 import { ids, newSeed } from '../core/ids'
 import * as cloud from './cloud'
-import type { Role, Trip } from '../core/types'
+import type { Draft, Role, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
@@ -89,6 +90,9 @@ export function confirmAi(p: Preview): boolean {
     return true
   } catch (e) { if (!(e instanceof ActionError)) throw e; toast(e.message); return false }
 }
+/** 模擬的 AI 把缺的格子先填成草稿；真的 AI 從伺服器的 MCP 進來，走同一個功能。 */
+export const askAi = (t: Trip) => act('draft.submit', { drafts: fillDrafts(t) })
+export const effect = (t: Trip, d: Draft, n: number) => draftEffect(t, d, n, ctx())
 export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(t, name, input, ctx()).result as T
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
 export async function newTrip() {
@@ -193,6 +197,8 @@ export async function inviteLink(t: Trip, member: string) {
   try { set({ link: { url: await cloud.invite(t.id, member), text: `${m?.name}，「${t.name}」排好了，幫我看一下` } }) } catch (e) { sorry(e) }
 }
 export async function shareLink(t: Trip, cost: boolean) { try { set({ link: { url: await cloud.share(t.id, cost), text: `「${t.name}」的行程給你參考` } }) } catch (e) { sorry(e) } }
+/** 給 AI 的鑰匙：做一把新的（舊的同時失效），或收回。失敗是 null。 */
+export async function aiKey(t: Trip, on: boolean): Promise<string | null> { try { return await cloud.aiKey(t.id, on) } catch (e) { sorry(e); return null } }
 /** 從別人傳來的連結打開。 */
 async function arrive() {
   const m = location.hash.match(/^#(?:join=([\w-]{1,64})\.([\w-]{20,100})|trip=([\w-]{20,100}))$/)

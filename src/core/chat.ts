@@ -1,9 +1,9 @@
-import { ActionError, execute, preview, type Call, type Ctx, type Preview } from './actions'
+import { ActionError, execute, preview, type Ctx, type Preview } from './actions'
 import type { Candidate } from './estimate'
 import { PLACES } from './places'
 import type { Node } from './overview'
 import type { Now } from './road'
-import type { Day, Trip } from './types'
+import type { Call, Day, Trip } from './types'
 
 /** 回答問題，或提出一批修改。真的 AI 和模擬的都用同一個樣子，之後直接替換。 */
 export interface Reply { text: string; calls?: Call[] }

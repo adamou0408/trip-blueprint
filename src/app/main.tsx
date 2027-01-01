@@ -4,11 +4,14 @@ import { blockers, lastUndoable, restoreCost } from '../core/actions'
 import { EXAMPLES } from '../core/examples'
 import { festivalCard, festivalOf, festivalsIn } from '../core/festivals'
 import { placeOf } from '../core/places'
+import { fieldsOf } from '../core/spec'
 import type { statusOf } from '../core/status'
 import { OPEN_STATIONS, templateOf, tipOf } from '../core/template'
 import type { StationId, Trip } from '../core/types'
 import { SIMULATED } from '../core/words'
 import { Icon, Scene } from './art'
+import { Desk, useDesk } from './desk'
+import { Connect } from './connect'
 import { Family, People } from './family'
 import { Guide } from './guide'
 import { Hopes } from './hopes'
@@ -19,7 +22,7 @@ import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
 import { Breakdown } from './money'
 import { Table } from './table'
-import { act, clock, deleteTrip, exportTrip, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
+import { act, clock, deleteTrip, exportTrip, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
 
@@ -39,12 +42,13 @@ type Tab = (typeof TABS)[number][0]
 function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void; trip: Trip; go: (s: StationId) => void; edit: boolean; boss: boolean; tab: Tab; setTab: (t: Tab) => void }) {
   const s = query<Status>(trip, 'trip.status')
   const [del, setDel] = useState(false)
-  const fest = festivalOf(trip)
+  const fest = festivalOf(trip), desk = useDesk(trip, edit)
   return <>
     {tab === 'plan' && <>
       <header class="hero"><Scene kind={sceneOf(trip)} seed={trip.stops[0]?.place ?? ''} look={lookOf(trip)} />
         <div><input class="title" aria-label="旅行名稱" disabled={!edit} maxLength={60} value={trip.name} onChange={(e) => act('trip.rename', { name: e.currentTarget.value.trim() || trip.name })} /><p>{trip.stops[0] ? trip.stops.map((x) => x.name).join(' → ') : '還沒選地方'}，{trip.days} 天，{trip.members.length} 人{trip.example && '（虛構範例）'}</p></div></header>
-      {s.next ? <button class="primary wide big" onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : trip.stops.length ? '' : '先'}{s.next.name}<Icon n="next" /></button> : <button class="primary wide big" onClick={() => setTab('road')}><Icon n="check" size={28} />可以出門了<Icon n="next" /></button>}
+      {desk && <Desk trip={trip} go={go} />}
+      {s.next ? <button class={`${desk === 'main' ? '' : 'primary '}wide big`} onClick={() => go(s.next!.id)}><Icon n={s.next.id} size={28} />{s.next.status === 'recheck' ? '重新確認' : trip.stops.length ? '' : '先'}{s.next.name}<Icon n="next" /></button> : <button class="primary wide big" onClick={() => setTab('road')}><Icon n="check" size={28} />可以出門了<Icon n="next" /></button>}
       {trip.settled && <p class="tip"><Icon n="check" size={20} />定案了{edit ? '，只有你能直接改' : '，想改就到「大家」提議'}</p>}
       <Steps trip={trip} s={s} go={go} />
       {fest && <p class="tip"><Icon n="coin" size={20} />{fest.name}想省錢：{fest.cheap}{!fest.fixed && '。日期是估計'}</p>}
@@ -52,6 +56,7 @@ function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void;
       {trip.stops.length > 0 && <Guide trip={trip} go={go} people={() => setTab('people')} log={log} cost={<Breakdown trip={trip} edit={edit} />} />}
       <Chat trip={trip} />
       <Hopes trip={trip} edit={edit} />
+      {boss && isLinked(trip) && <Connect trip={trip} />}
       {boss && <Fold title="更多" icon="other"><div class="tools foot"><button onClick={() => exportTrip(trip)}><Icon n="down" />匯出</button>{del ? <><button class="danger" onClick={() => void deleteTrip(trip.id)}>真的刪除</button><button onClick={() => setDel(false)}>留著</button></> : <button onClick={() => setDel(true)}><Icon n="trash" />刪除</button>}</div></Fold>}
     </>}
     {tab === 'table' && <Table trip={trip} edit={edit} />}
@@ -65,7 +70,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const V = id === 'pick' ? null : VIEWS[id as keyof typeof VIEWS]
   const why = blockers(trip, id), st = trip.steps[id].status
   const i = OPEN_STATIONS.indexOf(id), after = OPEN_STATIONS[i + 1] ?? null
-  const tip = tipOf(trip, id)
+  const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
     if (!trip.start) return go('route')
@@ -77,6 +82,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   return <>
     <nav class="rail" aria-label="七步">{OPEN_STATIONS.map((s) => <button key={s} class={trip.steps[s].status} aria-current={s === id ? 'step' : undefined} aria-label={templateOf(trip.template).stations.find((x) => x.id === s)!.name} onClick={() => go(s)}><Icon n={s} size={20} /></button>)}</nav>
     <h1 tabIndex={-1}><small>第 {i + 1} 步</small>{templateOf(trip.template).stations[i]!.name}</h1>
+    {edit && trip.drafts.some((d) => at(d.field) === id) && <Desk trip={trip} only={id} />}
     {V ? <V trip={trip} edit={edit} /> : <Pick trip={trip} edit={edit} next={() => go(after)} />}
     {(id === 'sights' || (id === 'daily' && query<Status>(trip, 'trip.status').mustLeft > 0)) && <Hopes trip={trip} edit={edit} open />}
     {tip && <p class="tip"><Icon n="hint" size={20} />{tip}</p>}
