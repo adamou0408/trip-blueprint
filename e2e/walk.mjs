@@ -144,8 +144,8 @@ try {
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
     // 每一餐只推薦一家，一次採用；點開看得到其他家和沒選的原因
     await page.locator('.steps li button').nth(4).click(); taps = 0
-    await tap(btn('AI 幫每一餐挑一家')); await page.locator('.line summary', { hasText: '推薦' }).first().click(); await page.locator('.bestmore summary').first().click(); await noOverflow('每一餐'); await shot('24每一餐')
-    await tap(btn(/餐都照推薦/, false)); await page.locator('.line summary', { hasText: '晚餐：' }).first().waitFor(); await shot('25每一餐選好')
+    await tap(btn('AI 幫每一餐挑一家')); await page.locator('.line summary', { hasText: '推薦' }).first().click(); await page.locator('.bestmore summary').first().click(); await noOverflow('每一餐'); await shot('26每一餐')
+    await tap(btn(/餐都照推薦/, false)); await page.locator('.line summary', { hasText: '晚餐：' }).first().waitFor(); await shot('27每一餐選好'); await btn('返回').click()
     console.log(`${place}：每一餐都選好點 ${taps} 下`)
     if (place === '日本') {
       await btn('返回').click(); await btn('開始一趟旅行').click()
