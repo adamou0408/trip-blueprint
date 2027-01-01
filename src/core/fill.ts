@@ -1,4 +1,4 @@
-import { CITIES, type City } from './cities'
+import { CITIES, landOf, type City } from './cities'
 import { PLACES, placeOf } from './places'
 import type { Call, Trip, Wish } from './types'
 
@@ -50,14 +50,18 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   }
   for (const p of PLACES) { const i = t.indexOf(p.name); if (i >= 0) lands.push({ i, place: p.id }) }
   const said = new Set([...lands.map((x) => x.place), ...[...at0.values()].filter((x) => x.list.length === 1).map((x) => x.list[0]!.place)])
-  const stops: { place: string; name: string; nights?: number }[] = []
+  const stops: { place: string; name: string; nights?: number }[] = []; let byDay = false
   for (const [i, x] of [...at0].sort((a, b) => a[0] - b[0])) {
     const list = x.list.length > 1 ? x.list.filter((c) => said.has(c.place)) : x.list
     if (list.length !== 1) { notes.push(`「${x.name}」有好幾個：${x.list.map((c) => c.hint ?? `${placeOf(c.place).name}的${c.name}`).join('，還是')}？`); continue }
-    const stay = t.slice(i + x.name.length).match(new RegExp(`^\\s*(?:住|待|玩|去)?\\s*${N}\\s*[天晚夜]`))
+    const stay = t.slice(i + x.name.length).match(new RegExp(`^\\s*(?:住|待|玩|去)?\\s*${N}\\s*([天晚夜])`)); byDay = stay?.[2] === '天'
     if (stay) t = t.slice(0, i + x.name.length) + '＿'.repeat(stay[0].length) + t.slice(i + x.name.length + stay[0].length)
     stops.push({ place: list[0]!.place, name: list[0]!.name, ...(stay ? { nights: num(stay[1]!) } : {}) })
   }
+  // 說「幾天」是連頭帶尾：最後一站少住一晚，總天數才對
+  if (byDay && stops.length && stops.at(-1)!.nights) stops.at(-1)!.nights!--
+  // 「法國巴黎」是一個地方，不是兩站
+  for (const s of [...stops]) { const land = landOf(s.name), i = stops.findIndex((x) => x.name === land); if (i >= 0) { if (s.nights === undefined && stops[i]!.nights !== undefined) s.nights = stops[i]!.nights!; stops.splice(i, 1) } }
   const only = lands.sort((a, b) => a.i - b.i).filter((l) => !stops.some((s) => s.place === l.place)).map((l) => ({ place: l.place, name: placeOf(l.place).name } as (typeof stops)[number]))
   const where = [...stops, ...only]
 
@@ -66,7 +70,10 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   const weeks = cut(new RegExp(`${N}\\s*個?\\s*(?:星期|禮拜|週|周)(?![一二三四五六日天])`)), days = cut(new RegExp(`${N}\\s*天`))
   for (const [k, w] of [['adult', '(?:大人?|成人)'], ['elder', '(?:長輩|老人)'], ['kid', '(?:小孩|孩子|小朋友|小(?!時))']] as const) { const m = t.match(new RegExp(`${N}\\s*[個位]?\\s*${w}`)); if (m) basics[k] = num(m[1]!) }
   if (basics.adult === undefined) { const me = /我/.test(t) ? 1 : 0, mate = /老婆|老公|太太|先生|男友|女友|另一半/.test(t) ? 1 : 0; if (mate) basics.adult = 1 + mate; else if (me && /帶|陪/.test(t)) basics.adult = 1 }
-  if (basics.elder === undefined) { const e = /爸媽|爺爺奶奶|外公外婆|阿公阿嬤|公婆/.test(t) ? 2 : [/爸爸|我爸/, /媽媽|我媽/, /爺爺|阿公|外公/, /奶奶|阿嬤|外婆/].filter((r) => r.test(t)).length; if (e) basics.elder = e }
+  if (!Object.keys(basics).length) { const m = t.match(new RegExp(`${N}\\s*個?人`)); if (m) basics.adult = num(m[1]!) }
+  // 已經說了幾大幾小，後面提到爸爸多半是在說他怎麼了；有「帶、和」才是多一個人
+  const plus = basics.adult === undefined || /(?:帶|陪|和|跟|加上?|還有)[^，。\d]{0,3}(?:爸|媽|爺|奶|阿公|阿嬤|外公|外婆|公婆)/.test(t)
+  if (basics.elder === undefined && plus) { const e = /爸媽|爺爺奶奶|外公外婆|阿公阿嬤|公婆/.test(t) ? 2 : [/爸爸|我爸/, /媽媽|我媽/, /爺爺|阿公|外公/, /奶奶|阿嬤|外婆/].filter((r) => r.test(t)).length; if (e) basics.elder = e }
   const mouths = t.match(new RegExp(`一家\\s*${N}\\s*口`))
   if (mouths && basics.kid === undefined) notes.push(`一家${mouths[1]}口裡，有幾個小孩、幾個長輩？`)
   const fixed = where.reduce((n, s) => n + (s.nights ?? 0), 0), open = where.filter((s) => s.nights === undefined).length
@@ -95,10 +102,15 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   if (limit >= 1000) calls.push({ name: 'cap.set', input: { cap: limit } })
   if (other) for (const h of hopes) { const text = h.c.replace(/^.*?(?:一定要|必須)/, '').trim(); if (text) calls.push({ name: 'hope.add', input: { text, level: 'must' } }) }
   for (const s of where) if (s.place === 'other') notes.push(`${s.name}先排進路線；入境、警示和花費手上還沒有資料`)
+  const need = [/暈車/, /午睡/, /走不久|走不動|膝蓋/, /推車|嬰兒車/, /吃素/, /怕曬/].flatMap((r) => t.match(r)?.[0] ?? [])
+  if (need.length) notes.push(`${need.join('、')}聽到了，到「同行需求」點一下是誰`)
+  if (!month && !start && /暑假|寒假|過年|連假/.test(t)) notes.push(`${t.match(/暑假|寒假|過年|連假/)![0]}是幾月幾號出發？`)
   if (/過敏|用藥|吃藥/.test(t)) notes.push('過敏和用藥請到「同行需求」自己寫，這個我不猜')
   return { calls, notes }
 }
 
+/** 這句話有沒有說誰去；說了剛好跟預設一樣，也不用再問。 */
+export const saidPeople = (text: string, t: Trip, at: string) => fill(text, t, at).calls.some((c) => c.name === 'trip.setBasics' && ['adult', 'elder', 'kid'].some((k) => k in (c.input as object)))
 /** 還缺的事一次只問一件；回答完才問下一件。 */
 export interface Ask { id: 'where' | 'people' | 'when' | 'cap'; text: string; hints: string[] }
 export function askNext(t: Trip, skip: string[] = []): Ask | null {

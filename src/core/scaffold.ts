@@ -1,5 +1,6 @@
-import { moveOn, spotStop, stopOn } from './legs'
-import type { Day, DayKind, Item, Spot, Trip } from './types'
+import { whereIs } from './cities'
+import { kmApart, moveOn, spotStop, stopOn } from './legs'
+import type { Day, DayKind, Item, Spot, Stop, Trip } from './types'
 
 const item = (id: string, time: string, title: string, o: Partial<Item> = {}): Item =>
   ({ id, time, title, why: '', cost: {}, prep: [], onDay: [], backup: '', fixed: false, ...o })
@@ -30,12 +31,20 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
   ])
   const sight = (s: Spot, time: string, backup = '') => item(newId(), time, s.name, { prep: ['確認當天有開', '需要的話先訂票'], backup })
   /** 換到下一站：上午移動，整天排不完的才在下午排一個。 */
-  const change = (to: string, s?: Spot) => day('move', `到${to}`, [
+  const change = (a: Stop, b: Stop, s?: Spot) => {
+    const to = b.name, km = Math.round(kmApart(whereIs(a), whereIs(b)) / 10) * 10
+    // 遠的不猜要坐多久，也不排別的事
+    if (km > 150) return { ...day('move', `到${to}`, [
+      item(newId(), '09:00', '早餐、退房', { onDay: ['檢查插座和浴室', '數行李'] }),
+      item(newId(), '10:00', `前往${to}`, { prep: ['查好怎麼去、要多久，再改這天的時間', '先訂票'], onDay: ['提早到車站或機場'], backup: '查好下一班' }), tonight(),
+    ]), note: `直線就有 ${km.toLocaleString('en-US')} 公里，要多久還沒查，先留一整天` }
+    return { ...day('move', `到${to}`, [
     item(newId(), '09:00', '早餐、退房', { onDay: ['檢查插座和浴室', '數行李'] }),
     item(newId(), '10:00', `搭車到${to}`, { prep: ['查好班次和要多久', '需要的話先訂票'], onDay: ['提早到車站', '行李放好再坐下'], backup: '查好下一班' }),
     item(newId(), '13:00', '午餐'), item(newId(), '14:30', '入住或寄放行李', { prep: ['告訴住宿抵達時間'] }),
     s ? sight(s, '15:30') : item(newId(), '16:00', '附近走走'), item(newId(), '18:30', '附近吃晚餐'), tonight(),
-  ])
+  ]), note: '車程還沒查，先抓一個上午' }
+  }
   const full = (k: number, s: Spot[]) => day('main', s.map((x) => x.name).join('、') || '重點日', [
     s[0] ? sight(s[0], '09:00', s[0].rain ? '' : rainAt(k, s)?.name ?? '') : item(newId(), '09:00', '今天的重點', { prep: ['確認當天有開', '需要的話先訂票'] }),
     item(newId(), '12:00', '午餐'), item(newId(), '14:00', '休息'), ...(s[1] ? [sight(s[1], '15:30')] : []), tonight(),
@@ -56,7 +65,7 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
   }
   for (const n of todo) {
     const k = stopOn(t, n), q = queue.get(k) ?? [], go = moveOn(t, n), left = todo.filter((x) => x >= n && kinds.get(x) === 'main' && stopOn(t, x) === k).length
-    if (go) plan.push(change(go.to.name, q.length > left * 2 ? q.shift() : undefined))
+    if (go) plan.push(change(go.from, go.to, q.length > left * 2 ? q.shift() : undefined))
     else if (kinds.get(n) === 'main') plan.push(full(k, q.splice(0, q.length > left ? 2 : 1)))
     else plan.push(kinds.get(n) === 'rest' ? rest() : light())
   }

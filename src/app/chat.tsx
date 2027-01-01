@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { simulated, talk, type Turn } from '../core/chat'
-import { askNext } from '../core/fill'
+import { askNext, saidPeople } from '../core/fill'
 import type { Trip } from '../core/types'
 import { Icon } from './art'
 import { useDraft } from './draft'
@@ -27,7 +27,7 @@ export function Chat({ trip }: { trip: Trip }) {
     setBusy(false)
   }
   const mark = (i: number, state: Line['state']) => put(lines.map((l, n) => (n === i ? { ...l, state } : l)))
-  const wait = lines.at(-1)?.preview && !lines.at(-1)?.state, ask = lines.length && !wait && !busy ? askNext(trip, skip) : null
+  const wait = lines.at(-1)?.preview && !lines.at(-1)?.state, ask = lines.length && !wait && !busy ? askNext(trip, lines.some((l) => l.me && saidPeople(l.text, trip, clock(trip).at)) ? [...skip, 'people'] : skip) : null
   return <section class="card chat" aria-label="AI 助手">
     {lines.length > 0 && <div class="talk" aria-live="polite">{lines.map((l, i) => <div key={i} class={l.me ? 'me' : 'ai'}><p>{l.text}</p>
       {l.preview && <div class="ask-ok"><ul>{l.preview.summaries.map((s) => <li key={s}><Icon n="check" size={18} />{s}</li>)}</ul>

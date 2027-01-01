@@ -66,7 +66,8 @@ export function act(name: string, input: unknown = {}): boolean {
     const c = ctx(seed), seen = seenOf(t, c.actor.id)
     const r = execute(t, name, input, c)
     if (r.trip !== t) { set({ trips: state.trips.map((x) => (x.id === t.id ? r.trip : x)) }); cloud.push(t.id, { name, input, seed, seen }) }
-    if (r.trip !== t) savedNow(r.trip)
+    // AI 填草稿還不算數，不用說存好了
+    if (r.trip !== t && name !== 'draft.submit') savedNow(r.trip)
     // 假裝旅途中：做完一件，時間跳到下一件之前
     if (name === 'item.mark' && state.clock?.trip === t.id) setClock(r.trip, Math.round((Date.parse(state.clock.at.slice(0, 10)) - Date.parse(t.start)) / 864e5) + 1)
     return true

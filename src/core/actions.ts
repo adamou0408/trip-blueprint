@@ -15,7 +15,7 @@ import { CARE, CARES, isOff, oldCares } from './cares'
 import { review, reviewGaps } from './review'
 import { versus } from './versus'
 import { whereBoard } from './where'
-import { isWholeCountry } from './cities'
+import { isWholeCountry, landOf } from './cities'
 import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
 import { MAX_DRAFTS } from './ids'
@@ -399,10 +399,10 @@ export const ACTIONS: Record<string, Action> = {
   'stops.add': def({
     title: '路線多一站', level: 'write', roles: PC, whole: () => ['stops', 'days'], input: z.object({ place: stopPlace, name: name.optional() }),
     run(t, i, ctx) {
-      const s = { id: ctx.newId(), place: i.place, name: i.name ?? placeOf(i.place).name, nights: 1 }, whole = t.stops.find((x) => x.place === s.place && isWholeCountry(x))
+      const s = { id: ctx.newId(), place: i.place, name: i.name ?? placeOf(i.place).name, nights: 1 }, whole = t.stops.find((x) => x.place === s.place && (isWholeCountry(x) || x.name === landOf(s.name)))
       if (t.stops.length >= 20) throw new ActionError('invalid', '最多 20 站')
       // 原本只寫國家，現在知道是哪個城市，就換掉，不多一站
-      if (whole && !isWholeCountry(s)) { whole.name = s.name; delete whole.at; touch(t, 'route'); return `${placeOf(s.place).name}去${s.name}` }
+      if (whole && !isWholeCountry(s)) { const was = whole.name; whole.name = s.name; delete whole.at; touch(t, 'route'); return `${was}去${s.name}` }
       // 天數先不變，從住最久的那一站分幾晚出來
       const long = [...t.stops].sort((a, b) => b.nights - a.nights)[0]
       if (long && long.nights > 1) { s.nights = Math.floor(long.nights / 2); long.nights -= s.nights }

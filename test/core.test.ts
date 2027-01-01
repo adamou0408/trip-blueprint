@@ -550,6 +550,12 @@ describe('多站：人在哪裡就排哪裡', () => {
     t = run(t, 'plan.fill', { days: t.plan.map((d, n) => (n === 3 ? { kind: 'easy', title: '散步', items: [] } : { kind: d.kind, title: d.title, items: [] })) })
     expect(review(t).list.find((f) => f.kind === 'go')?.text).toContain('佛羅倫斯')
   })
+  it('雨天備案和搬過去的那天，都在同一站；很遠的不猜要坐多久', () => {
+    let t = multi([['競技場', '羅馬'], ['鐵塔', '巴黎'], ['地下墓穴', '巴黎']]); t = run(t, 'spot.update', { id: t.spots[2]!.id, rain: true }); t = run(t, 'plan.scaffold')
+    const list = (execute(t, 'plan.review', {}, P).result as { list: { kind: string; day: number }[] }).list
+    expect(list.filter((f) => f.kind === 'rain' && f.day < 5)).toEqual([])
+    expect(t.plan[5]!.note).toContain('還沒查'); expect(t.plan[5]!.items.map((i) => i.title)).toEqual(['早餐、退房', '前往巴黎', '今晚決定明天'])
+  })
   it('採用幾個就排進幾個；沒資料的國家照樣加，花費不估', () => {
     let t = run(run(createTrip({}, P), 'trip.setBasics', { days: 5 }), 'place.choose', { place: 'taiwan' })
     for (const name of ['甲', '乙', '丙', '丁']) t = run(t, 'spot.add', { name, kind: 'must' })

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { confirm, type Ctx } from '../src/core/actions'
+import { confirm, execute, type Ctx } from '../src/core/actions'
 import { simulated, talk, type Brain } from '../src/core/chat'
 import { createTrip } from '../src/core/actions'
-import { askNext, fill } from '../src/core/fill'
+import { askNext, fill, saidPeople } from '../src/core/fill'
 import { playExample } from '../src/core/examples'
 import type { Role } from '../src/core/types'
 
@@ -46,7 +46,7 @@ describe('說一段話就填好', () => {
     const r = await talk(blank, '四月二號從台北出發，去东京三天、京都两天，两大一小，想泡温泉，一定要看富士山的日出，预算十万', simulated, ctx(), T)
     expect(r.preview!.calls.map((c) => c.name)).toEqual(['trip.setBasics', 'place.choose', 'stops.set', 'trip.setStart', 'cap.set', 'hope.add'])
     const t = confirm(blank, r.preview!, { ...ctx(), via: 'ai' })
-    expect(t).toMatchObject({ days: 6, start: '2027-04-02', cap: 100000, wishes: ['spa'] }); expect(t.members.map((m) => m.age)).toEqual(['adult', 'adult', 'kid']); expect(t.stops.map((s) => [s.name, s.nights])).toEqual([['東京', 3], ['京都', 2]])
+    expect(t).toMatchObject({ days: 5, start: '2027-04-02', cap: 100000, wishes: ['spa'] }); expect(t.members.map((m) => m.age)).toEqual(['adult', 'adult', 'kid']); expect(t.stops.map((s) => [s.name, s.nights])).toEqual([['東京', 3], ['京都', 1]])
     expect(t.hopes[0]).toMatchObject({ level: 'must' })
   })
   it('沒說幾晚就平均分；只說國家就選那一國；過了的日期算明年；只有月份就記月份', () => {
@@ -79,4 +79,13 @@ describe('第一次用的人真的會說的話', () => {
   it('法國還沒有資料，排進路線並說清楚', () => {
     const r = said('想去法國和瑞士十天'); expect(JSON.stringify(r.calls)).toContain('法國'); expect(r.notes.join()).toContain('還沒有資料')
   })
+})
+describe('再走一次找到的', () => {
+  const on = (x: string) => { let t = createTrip({}, ctx()); for (const c of fill(x, t, '2027-01-01T08:00').calls) t = execute(t, c.name, c.input, ctx()).trip; return t }
+  it.each([['去沖繩玩五天', 5, 1], ['去東京3天', 3, 1], ['東京三天、京都兩天', 5, 2], ['東京三晚、京都兩晚', 6, 2], ['去法國巴黎玩七天', 7, 1]])('「%s」是 %i 天 %i 站', (x, days, stops) => { const t = on(x); expect([t.days, t.stops.length]).toEqual([days, stops]) })
+  it('兩大兩小，爸爸會暈車，還是四個人，暈車要說聽到了', () => {
+    const x = '去台南三天，兩大兩小，爸爸會暈車'; expect(on(x).members).toHaveLength(4); expect(fill(x, createTrip({}, ctx()), '2027-01-01T08:00').notes.join()).toContain('暈車')
+    expect(on('去台南三天，兩大兩小，帶爸媽').members).toHaveLength(6); expect(saidPeople('兩個人去台南', createTrip({}, ctx()), '2027-01-01T08:00')).toBe(true)
+  })
+  it('先說法國，再說巴黎，是同一站', () => { const t = execute(on('想去法國七天'), 'stops.add', { place: 'other', name: '巴黎' }, ctx()).trip; expect(t.stops.map((s) => s.name)).toEqual(['巴黎']) })
 })

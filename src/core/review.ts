@@ -21,8 +21,10 @@ export function review(t: Trip): Finding[] {
   const spotAt = (n: number) => sights[n]!.map((i) => spotOf(t, i)?.at).filter((x) => !!x)
   /** 人在不在那一站：換站那天，兩邊都算。看不出來的不說。 */
   const inTown = (s: Spot | undefined, n: number) => { const k = s ? spotStop(t, s) : null; return k === null || k === stopOn(t, n) || (n > 0 && k === stopOn(t, n - 1)) }
+  /** 看得出在哪一站的，去那一站的日子；看不出來的，只在原本那一站裡搬。 */
+  const here = (s: Spot | undefined, n: number, from: number) => { const k = s ? spotStop(t, s) : null; return stopOn(t, n) === (k ?? stopOn(t, from)) }
   /** 搬去哪一天：人在那裡、有開、不擠、不遠，不放在移動日。 */
-  const roomier = (i: Item, from: number) => { const s = spotOf(t, i), ok = t.plan.map((_, n) => n).filter((n) => n !== from && t.plan[n]!.kind !== 'move' && t.plan[n]!.kind !== 'rest' && sights[n]!.length < cap && inTown(s, n) && open(s, n) && (!s?.at || spotAt(n).every((p) => kmApart(p, s.at!) <= 30))); return ok.sort((a, b) => sights[a]!.length - sights[b]!.length)[0] }
+  const roomier = (i: Item, from: number) => { const s = spotOf(t, i), ok = t.plan.map((_, n) => n).filter((n) => n !== from && here(s, n, from) && t.plan[n]!.kind !== 'move' && t.plan[n]!.kind !== 'rest' && sights[n]!.length < cap && inTown(s, n) && open(s, n) && (!s?.at || spotAt(n).every((p) => kmApart(p, s.at!) <= 30))); return ok.sort((a, b) => sights[a]!.length - sights[b]!.length)[0] }
   const move = (i: Item, from: number, calls: Call[] = []): Finding['fix'] => { const to = roomier(i, from); return to === undefined ? undefined : { label: `${i.title}搬到第 ${to + 1} 天`, calls: [...calls, { name: 'item.move', input: { id: i.id, day: t.plan[to]!.id } }] } }
   const put = (f: Omit<Finding, 'fix'>, fix?: Finding['fix']) => out.push({ ...f, ...(fix ? { fix } : {}) })
   t.plan.forEach((d, n) => {
@@ -35,7 +37,7 @@ export function review(t: Trip): Finding[] {
       if (open(s, n)) continue
       moved.add(i.id)
       // 整天對調：那天的重點也要有開，兩天都沒有訂好的事
-      const swap = t.plan.findIndex((x, k) => k !== n && x.kind === d.kind && d.kind !== 'move' && ![...d.items, ...x.items].some((y) => y.fixed) && list.every((y) => open(spotOf(t, y), k)) && sights[k]!.every((y) => open(spotOf(t, y), n)))
+      const swap = t.plan.findIndex((x, k) => k !== n && x.kind === d.kind && d.kind !== 'move' && stopOn(t, k) === stopOn(t, n) && ![...d.items, ...x.items].some((y) => y.fixed) && list.every((y) => open(spotOf(t, y), k)) && sights[k]!.every((y) => open(spotOf(t, y), n)))
       put({ id: `closed:${i.id}`, day: n, kind: 'closed', text: `${s!.name}星期${WEEK[weekday(t, n)]}沒開` }, i.fixed ? undefined : swap >= 0 ? { label: `第 ${n + 1} 天和第 ${swap + 1} 天對調`, calls: [{ name: 'day.swap', input: { a: d.id, b: t.plan[swap]!.id } }] } : move(i, n))
     }
     for (let k = 1; k < list.length; k++) {
@@ -55,7 +57,7 @@ export function review(t: Trip): Finding[] {
     if (d.kind !== 'main' || !list.length) return
     if (!d.items.some((i) => MEAL.test(i.title) && mins(i.time) >= 660 && mins(i.time) <= 840)) { const at = free(d, 720); put({ id: `meal:${d.id}`, day: n, kind: 'meal', text: '沒有留吃午餐的時間' }, at && mins(at) <= 840 ? { label: `${at} 加午餐`, calls: [{ name: 'item.add', input: { day: d.id, time: at, title: '午餐' } }] } : undefined) }
     if (nap && !d.items.some((i) => /休息|午睡/.test(i.title))) { const at = free(d, 840); put({ id: `rest:${d.id}`, day: n, kind: 'rest', text: '小孩沒有午睡時間' }, at && mins(at) <= 960 ? { label: `${at} 加休息`, calls: [{ name: 'item.add', input: { day: d.id, time: at, title: '休息、午睡' } }] } : undefined) }
-    const main = list[0]!, s = spotOf(t, main), dry = t.spots.find((x) => x.rain && x !== s && open(x, n) && (!x.at || !s?.at || kmApart(x.at, s.at) <= 30))
+    const main = list[0]!, s = spotOf(t, main), dry = t.spots.find((x) => x.rain && x !== s && spotStop(t, x) === stopOn(t, n) && open(x, n) && (!x.at || !s?.at || kmApart(x.at, s.at) <= 30))
     if (!main.backup && !s?.rain && dry) put({ id: `rain:${d.id}`, day: n, kind: 'rain', text: `${main.title}下雨沒有備案` }, { label: `備案放${dry.name}`, calls: [{ name: 'item.update', input: { id: main.id, backup: dry.name } }] })
   })
   return out
