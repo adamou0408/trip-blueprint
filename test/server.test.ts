@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { handle, type Env } from '../server/index'
-import { d1 } from './d1'
+import { migrate } from '../server/pg'
+import { memory, migrations } from './db'
 
-let sql: DatabaseSync, env: Env, id: string, token: string
+let m: Awaited<ReturnType<typeof memory>>, env: Env, id: string, token: string
 const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
   const r = await handle(new Request(`https://x.test${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env)
   return { status: r.status, data: await r.json() as any }
@@ -12,9 +11,10 @@ const call = async (method: string, path: string, body?: unknown, headers: Recor
 const auth = (t = token) => ({ authorization: `Bearer ${t}` })
 const act = (name: string, input: unknown = {}, t = token) => call('POST', `/api/trips/${id}/actions`, { name, input }, auth(t))
 const trip = async () => (await call('GET', `/api/trips/${id}`, undefined, auth())).data.trip
+beforeAll(async () => { m = await memory() }, 30_000)
+afterAll(() => m.close())
 beforeEach(async () => {
-  sql = new DatabaseSync(':memory:'); sql.exec(readFileSync('migrations/0001_init.sql', 'utf8'))
-  env = { DB: d1(sql), TEST_CODE: 'open' }
+  env = { DB: m.db, TEST_CODE: 'open' }
   const r = await call('POST', '/api/trips', { name: '測試' }, { 'x-test-code': 'open' })
   expect(r.status).toBe(201); id = r.data.trip.id; token = r.data.token
 })
@@ -35,8 +35,8 @@ describe('伺服器', () => {
     expect(a).toEqual(b); expect(b).toEqual(c); expect(a.status).toBe(404)
   })
   it('家人的鑰匙做不到規劃者的事', async () => {
-    const t = 'f'.repeat(40), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
-    sql.prepare('INSERT INTO access VALUES (?, ?, ?, ?, ?, ?)').run(h, id, 'm2', '家人', 'companion', '')
+    const t = crypto.randomUUID(), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
+    await m.sql('INSERT INTO access VALUES ($1, $2, $3, $4, $5, $6)', [h, id, 'm2', '家人', 'companion', ''])
     expect((await act('trip.setBasics', { days: 2 }, t)).status).toBe(403)
     expect((await act('hope.add', { text: '看海' }, t)).status).toBe(200)
     expect((await trip()).log.at(-1)).toMatchObject({ by: '家人', role: 'companion', via: 'screen' })
@@ -72,14 +72,18 @@ describe('伺服器', () => {
     expect((await trip()).version).toBe(3)
   })
   it('刪除整趟，紀錄和鑰匙一起刪，家人不能刪', async () => {
-    const t = 'f'.repeat(40), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
-    sql.prepare('INSERT INTO access VALUES (?, ?, ?, ?, ?, ?)').run(h, id, 'm2', '家人', 'companion', '')
+    const t = crypto.randomUUID(), h = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
+    await m.sql('INSERT INTO access VALUES ($1, $2, $3, $4, $5, $6)', [h, id, 'm2', '家人', 'companion', ''])
     expect((await call('DELETE', `/api/trips/${id}`, undefined, auth(t))).status).toBe(403)
     expect((await call('DELETE', `/api/trips/${id}`, undefined, auth())).status).toBe(200)
-    for (const x of ['trips', 'trip_log', 'access']) expect(sql.prepare(`SELECT count(*) n FROM ${x}`).get()).toEqual({ n: 0 })
+    for (const x of ['trips', 'trip_log', 'access']) expect(await m.sql(`SELECT 1 FROM ${x} WHERE ${x === 'trips' ? 'id' : 'trip_id'} = $1`, [id])).toEqual([])
   })
-  it('資料庫不存鑰匙原文，紀錄不能改', () => {
-    expect(JSON.stringify(sql.prepare('SELECT * FROM access').all())).not.toContain(token)
-    expect(() => sql.prepare('UPDATE trip_log SET entry = ?').run('{}')).toThrow('append-only')
+  it('資料庫不存鑰匙原文，紀錄不能改', async () => {
+    expect(JSON.stringify(await m.sql('SELECT * FROM access'))).not.toContain(token)
+    await expect(m.sql('UPDATE trip_log SET entry = $1', ['{}'])).rejects.toThrow('append-only')
+  })
+  it('重新啟動不會重複套用資料庫格式，也不動資料', async () => {
+    await migrate(m.borrow, migrations())
+    expect((await trip()).version).toBe(1)
   })
 })

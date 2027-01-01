@@ -5,16 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --ssr server/node.ts --outDir build",
+    "start": "node build/node.js",
     "test": "vitest run",
     "e2e": "node e2e/walk.mjs && node --no-warnings e2e/cloud.mjs"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "preact": "^11.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

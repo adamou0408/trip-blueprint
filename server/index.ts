@@ -2,12 +2,12 @@ import { ids } from '../src/core/ids'
 import { ActionError, confirm, createTrip, execute, type Call, type Actor, type Ctx } from '../src/core/actions'
 import type { LogEntry, Role, Trip } from '../src/core/types'
 
-/** 只用到 D1 的這幾個方法，測試時可以換成本機的 SQLite。 */
+/** 存檔只用到這幾個方法，實作在 pg.ts。 */
 export interface Stmt { bind(...v: unknown[]): Stmt; first<T>(): Promise<T | null>; all<T>(): Promise<{ results: T[] }> }
 export interface Db { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> }
-export interface Env { DB: Db; TEST_CODE?: string; ASSETS?: { fetch(r: Request): Promise<Response> } }
+export interface Env { DB: Db; TEST_CODE?: string }
 
-const MAX_BODY = 64 * 1024
+export const MAX_BODY = 64 * 1024
 const STATUS = { unknown: 404, forbidden: 403, invalid: 400, confirm: 409, stale: 409, blocked: 422 } as const
 class Http extends Error { constructor(public status: number, public code: string, message: string) { super(message) } }
 
@@ -95,8 +95,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (m && !m[2] && req.method === 'GET') return json({ trip: (await enter(req, env, m[1]!)).trip })
     if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)
     if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!, m[2] === '/confirm')
-    if (path.startsWith('/api/')) throw new Http(404, 'not_found', '沒有這個功能')
-    return env.ASSETS ? env.ASSETS.fetch(req) : new Response('not found', { status: 404 })
+    throw new Http(404, 'not_found', '沒有這個功能')
   } catch (e) {
     if (e instanceof ActionError) return json({ error: e.code, message: e.message }, STATUS[e.code])
     if (e instanceof Http) return json({ error: e.code, message: e.message }, e.status)
@@ -104,4 +103,3 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     return json({ error: 'server', message: '系統出錯，行程沒有改到' }, 500)
   }
 }
-export default { fetch: handle }
