@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { blockers, lastUndoable, restoreCost } from '../core/actions'
 import { EXAMPLES } from '../core/examples'
 import { festivalCard, festivalOf, festivalsIn } from '../core/festivals'
+import { moodOf, moodOfShared } from '../core/mood'
 import { placeOf } from '../core/places'
 import { fieldsOf } from '../core/spec'
 import type { statusOf } from '../core/status'
@@ -25,10 +26,11 @@ import { Table } from './table'
 import { act, clock, deleteTrip, exportTrip, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
+import './festive.css'
 
 type Status = ReturnType<typeof statusOf>
 const VIEWS = { needs: Needs, book: Book, sights: Sights, daily: Daily, ready: Ready }
-const sceneOf = (t: Trip) => placeOf(t.stops[0]?.place ?? 'taiwan').scene
+const sceneOf = (t: Trip) => moodOf(t).kind
 
 /** 要做的六步：點哪個就去哪個，隨時可以回來補。 */
 function Steps({ trip, s, go }: { trip: Trip; s: Status; go: (s: StationId) => void }) {
@@ -148,6 +150,9 @@ function App() {
   const trip = s.trips.find((t) => t.id === s.current)
   const [at, setAt] = useState<StationId | null>(null)
   const [log, setLog] = useState(false)
+  /** 底色跟著這趟的節慶或季節，其他都不變 */
+  const mood = s.shared ? moodOfShared(s.shared).look : trip ? moodOf(trip).look : s.festival?.look
+  useEffect(() => { document.documentElement.dataset.mood = mood ?? '' }, [mood])
   const [tab, setTab] = useState<Tab>('plan')
   const me = trip?.members.find((m) => m.id === s.as)
   /** 家人先看到簡單的一頁，想一起編才打開整趟。 */
