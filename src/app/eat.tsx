@@ -24,20 +24,18 @@ const ready = (t: Trip) => mealsOf(t).flatMap((m) => {
 })
 /** 真的 Claude 沒有示範的店也能查；模擬的只填得出手上有的。 */
 const findable = (t: Trip) => (isReal(brainOf(t)) ? canLook(t, MEALS).map((f) => f.id) : fillDrafts(t).map((d) => d.field)).filter((f) => f.startsWith(MEALS))
-const Ask = ({ trip, field }: { trip: Trip; field: string }) => { const b = brainOf(trip), live = isReal(b); return <button class="primary wide" disabled={!!b?.running} onClick={() => void fillAi(trip, field)}><Icon n="food" />{b?.running ? 'Claude 正在上網查' : !live ? 'AI 幫每一餐挑一家' : field === MEALS ? 'Claude 上網幫每一餐挑一家' : 'Claude 上網挑這一餐'}</button> }
+const Ask = ({ trip, field }: { trip: Trip; field: string }) => { const b = brainOf(trip), live = isReal(b); return <button class={field === MEALS ? 'wide' : 'primary wide'} disabled={!!b?.running} onClick={() => void fillAi(trip, field)}><Icon n="food" />{b?.running ? 'Claude 正在上網查' : !live ? 'AI 幫每一餐挑一家' : field === MEALS ? 'Claude 上網幫每一餐挑一家' : 'Claude 上網挑這一餐'}</button> }
 /** 每天行程最上面一行：還沒挑就請 AI 挑，挑好了就一次採用。沒事就不出現。 */
 export function Meals({ trip, go }: { trip: Trip; go: (n: number) => void }) {
   const all = mealsOf(trip), bad = all.filter((m) => { const o = pickedOf(trip, m.item.id); return o && mealTrouble(trip, m, o).length })
   const can = findable(trip).length > 0, picks = ready(trip), d = dinersOf(trip)
   const ask = all.filter((m) => draftOf(trip, m)?.options.length && !pickedOf(trip, m.item.id)).length - picks.length
   if (!bad.length && !can && !picks.length && ask <= 0) return null
-  return <section class="card meals" aria-label="每一餐">
-    <h2 class="row"><span><Icon n="food" />每一餐</span><small>選好 {all.filter((m) => pickedOf(trip, m.item.id)).length}/{all.length}</small></h2>
+  return <section class="meals" aria-label="每一餐">
     {bad.map((m) => <button key={m.item.id} class="warn" onClick={() => go(m.n)}><Icon n="alert" size={18} />第 {m.n + 1} 天{m.name}要換：{pickedOf(trip, m.item.id)!.title}{mealTrouble(trip, m, pickedOf(trip, m.item.id)!)[0]}<Icon n="next" size={18} /></button>)}
-    {picks.length > 0 ? <button class="primary wide" onClick={() => act('draft.accept', { picks })}><Icon n="check" />{picks.length} 餐都照推薦</button>
+    {picks.length > 0 ? <button class="wide" onClick={() => act('draft.accept', { picks })}><Icon n="food" />{picks.length} 餐都照推薦</button>
       : can && <Ask trip={trip} field={MEALS} />}
     {ask > 0 && <p class="hint">{picks.length > 0 && '另外 '}{ask} 餐{d.avoid.length || d.vague ? `的過敏${d.vague ? '要先寫清楚對什麼過敏' : '還沒查到'}` : d.veg ? '的素食還沒查到' : '還沒有合適的'}，到那一天一餐一餐看</p>}
-    {picks.length > 0 && <p class="hint">想換的，到那一天點開那一餐</p>}
   </section>
 }
 /** 還沒選之前，在那一餐旁邊就看得到推薦哪一家。 */

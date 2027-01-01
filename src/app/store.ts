@@ -59,6 +59,8 @@ function savedNow(t: Trip) {
   const l = t.log.at(-1)!
   set({ saved: { id: l.undoes || l.action === 'trip.restore' ? '' : l.id, text: l.summary } }); clearTimeout(savedTimer); savedTimer = window.setTimeout(() => set({ saved: null }), 5000)
 }
+/** 換頁就收起來，不蓋住下一頁的按鈕；要復原還有修改紀錄。 */
+export const hideSaved = () => { clearTimeout(savedTimer); if (state.saved) set({ saved: null }) }
 /** 畫面的每個按鈕都走這裡。回傳是否成功。 */
 export function act(name: string, input: unknown = {}): boolean {
   const t = state.trips.find((x) => x.id === state.current)
@@ -123,12 +125,13 @@ export async function fillAi(t: Trip, field?: string) {
   if (!isReal(brainOf(t))) return askAi(t)
   try { const b = await cloud.lookUp(t.id, field); setBrain(t.id, b); if (b.note) toast(b.note) } catch (e) { sorry(e) }
 }
-/** 走到哪一步，那一步還空著的先填成草稿。同一格只主動填一次，人不要就不再塞。交通住宿在自己的畫面找。 */
+/** 走到哪一步，那一步還空著的先填成草稿。同一格只主動填一次，人不要就不再塞。 */
+const stepFills = (id: string, field: string) => !ownScreen(field) || (id === 'daily' && field.startsWith('meal:')) || (id === 'book' && field.startsWith('offer:'))
 const offered = new Set<string>()
 export function fillStep(t: Trip, id: string) {
   // 真的 Claude 在的時候不先放示範的，不然那一格會被當成填好了；要花錢的查詢只有人按了才送
   if (isReal(brainOf(t)) || (state.ai && cloud.linked(t.id) && state.brain?.trip !== t.id)) return
-  const at = new Map(fieldsOf(t).map((f) => [f.id, f.station as string])), list = fillDrafts(t).filter((d) => at.get(d.field) === id && !ownScreen(d.field) && !offered.has(`${t.id}/${d.field}`))
+  const at = new Map(fieldsOf(t).map((f) => [f.id, f.station as string])), list = fillDrafts(t).filter((d) => at.get(d.field) === id && stepFills(id, d.field) && !offered.has(`${t.id}/${d.field}`))
   list.forEach((d) => offered.add(`${t.id}/${d.field}`))
   if (list.length) act('draft.submit', { drafts: list })
 }
