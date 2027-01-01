@@ -1,3 +1,5 @@
+import type { Best } from './best'
+
 export type StationId = 'pick' | 'needs' | 'route' | 'book' | 'sights' | 'daily' | 'ready' | 'trip' | 'review'
 export type Role = 'planner' | 'companion' | 'viewer'
 export type Via = 'screen' | 'ai'
@@ -127,6 +129,8 @@ export interface Trip {
   deadlines: Deadline[]
   /** 交通和住宿的選項 */
   offers: Offer[]
+  /** 全部看過後推薦的那一個：題目 → 推薦和其他選項 */
+  best: Record<string, Best>
   proposals: Proposal[]
   /** AI 填好、等人決定的 */
   drafts: Draft[]
