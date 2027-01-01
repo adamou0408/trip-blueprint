@@ -39,6 +39,7 @@ try {
     if (place === '台灣') {
       await page.getByLabel('跟 AI 說').fill('三天，兩個大人、一個長輩、一個小孩'); await tap(btn('送出')); await tap(btn('對，放進去')); await page.getByText('已放進行程').waitFor()
       await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('完成 0 步，共 6 步').waitFor(); await shot('0對話')
+      await page.locator('.askone').getByText('想去哪裡').waitFor()
     }
     // 許願：用說的、貼連結、放截圖
     await fold('許願清單')
@@ -149,6 +150,13 @@ try {
     await tap(btn(/^AI 先幫我填/, false)); await btn(/^採用這/, false).waitFor(); await noOverflow('草稿'); await shot('22草稿')
     await tap(btn(/^採用這/, false)); await page.getByText('排了 5/5 天').waitFor(); await noOverflow('採用'); await shot('23採用')
     console.log(`${place}：AI 先填，點 ${taps} 下就有每天行程`)
+    if (place === '日本') {
+      await btn('返回').click(); await btn('開始一趟旅行').click()
+      await page.getByLabel('跟 AI 說').fill('去東京三天、京都兩天，兩大一小，想泡溫泉'); await btn('送出').click(); await page.getByText('件事，對嗎').waitFor(); await shot('24一段話'); await btn('對，放進去').click()
+      await page.locator('.askone').getByText('哪一天出發').waitFor(); await page.getByLabel('回答出發日').fill('2027-04-02'); await btn('對，放進去').click()
+      await page.locator('.askone').getByText('預算上限').waitFor(); await noOverflow('一段話'); await shot('25問下一件'); await btn('預算 10 萬').click(); await btn('對，放進去').click(); await page.locator('.askone').waitFor({ state: 'detached' })
+      console.log('一段話說完，缺的一次問一件，都走完')
+    }
     await page.close()
   }
 } catch (e) { errors.push(String(e).slice(0, 900)) } finally { await browser.close(); await server.close() }
