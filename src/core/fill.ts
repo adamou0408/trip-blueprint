@@ -1,6 +1,6 @@
 import { CITIES, landOf, type City } from './cities'
 import { PLACES, placeOf } from './places'
-import type { Call, Trip, Wish } from './types'
+import type { Age, Call, Trip, Wish } from './types'
 
 const PAIRS = '轻輕松鬆长長辈輩预預钱錢还還状狀况況现現确確认認费費较較过過么麼两兩国國个個点點变變议議须須湾灣韩韓门門万萬东東岛島们們爷爺妈媽边邊温溫乐樂园園动動号號发發从從图圖龙龍级級冈岡绳繩罗羅兰蘭马馬伦倫苏蘇黎黎乌烏瑞瑞济濟广廣泽澤兴興鲜鮮飞飛宾賓馆館车車买買带帶孙孫儿兒岁歲对對这這时時间間会會没沒决決红紅叶葉赏賞樱櫻滑滑雪雪庙廟宁寧静靜华華欧歐亚亞义義腊臘显顯听聽说說话話让讓给給请請问問约約总總数數超超内內额額冲沖礼禮鲁魯尔爾顿頓纳納贝貝几幾'
 const TRAD: Record<string, string> = Object.fromEntries([...PAIRS].reduce<[string, string][]>((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]!]]), []))
@@ -16,6 +16,8 @@ export const num = (s: string) => {
 const WISH: [Wish, RegExp][] = [['food', /美食|小吃|好吃|吃東西/], ['city', /逛街|購物|買東西/], ['culture', /古蹟|老街|寺廟|神社|歷史/], ['nature', /爬山|看山|健行|湖|大自然/], ['sea', /看海|海邊|玩水|沙灘|浮潛/], ['snow', /滑雪|看雪|玩雪/], ['park', /樂園|遊樂園|迪士尼|環球影城/], ['animal', /動物|水族館/], ['spa', /溫泉|泡湯/]]
 const MONEY = `(\\d{1,8}(?:,\\d{3})*(?:\\.\\d)?|[一二兩三四五六七八九十百]{1,4})\\s*(萬|千|元|塊)?`
 const amount = (n: string, unit = '') => Math.round((/\d/.test(n) ? +n.replace(/,/g, '') : n.includes('百') ? num(n.split('百')[0]!) * 100 + num(n.split('百')[1] || '') : num(n)) * ({ 萬: 1e4, 千: 1e3 }[unit] ?? 1))
+
+const NEED: [string, RegExp][] = [['會暈車', /暈車/], ['要午睡', /午睡/], ['走不久', /走不久|走不動|膝蓋/], ['要推車', /推車|嬰兒車/], ['吃素', /吃素/], ['怕曬', /怕曬/]]
 
 export interface Filled { calls: Call[]; /** 聽到了但不能自己決定的 */ notes: string[] }
 /** 一段話裡有幾件事就拆成幾個修改，一次給人確認。聽不準的不猜，列在 notes。 */
@@ -85,6 +87,20 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   const other = Object.keys(basics).length || where.length || start || limit
   const soft = wants.filter((w) => !hopes.some((h) => WISH.find(([k]) => k === w)![1].test(h.c)))
   if (other && soft.length) basics.wishes = [...trip.wishes, ...soft].slice(0, 3)
+  // 說得出是誰的需求直接帶入，標成猜的；說不出是誰才請人點
+  const grew = (a: Age) => Math.max(0, Number(basics[a] ?? 0) - trip.members.filter((m) => m.age === a).length) > 0, has = (a: Age) => Number(basics[a] ?? trip.members.filter((m) => m.age === a).length) > 0
+  const heard: { age: Age; need: string; as?: string }[] = [], whose: string[] = []
+  for (const c of clause) for (const [need, r] of NEED) {
+    const word = c.match(r)?.[0]
+    if (!word) continue
+    const old = c.match(/爸爸|媽媽|爺爺|奶奶|阿公|阿嬤|外公|外婆|公公|婆婆/)?.[0], age: Age | null = old || /長輩|老人|爸媽|公婆/.test(c) ? 'elder' : /小孩|孩子|小朋友|小的|女兒|兒子|寶寶|弟弟|妹妹/.test(c) ? 'kid' : null
+    if (!age || !has(age)) { whose.push(word); continue }
+    // 長輩走不久、小孩要午睡本來就會先猜好，不用再說一次
+    if (trip.members.some((m) => m.age === age && m.needs.includes(need)) || (grew(age) && need === (age === 'elder' ? '走不久' : '要午睡'))) continue
+    if (!heard.some((h) => h.age === age && h.need === need)) heard.push({ age, need, ...(old ? { as: old } : {}) })
+  }
+  if (heard.length) basics.needs = heard
+  if (whose.length) notes.push(`${[...new Set(whose)].join('、')}聽到了，到「同行需求」點一下是誰`)
   if (Object.keys(basics).length) calls.push({ name: 'trip.setBasics', input: basics })
 
   // 去哪裡：在比較的放進候選；已經有路線就往後加
@@ -102,8 +118,6 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   if (limit >= 1000) calls.push({ name: 'cap.set', input: { cap: limit } })
   if (other) for (const h of hopes) { const text = h.c.replace(/^.*?(?:一定要|必須)/, '').trim(); if (text) calls.push({ name: 'hope.add', input: { text, level: 'must' } }) }
   for (const s of where) if (s.place === 'other') notes.push(`${s.name}先排進路線；入境、警示和花費手上還沒有資料`)
-  const need = [/暈車/, /午睡/, /走不久|走不動|膝蓋/, /推車|嬰兒車/, /吃素/, /怕曬/].flatMap((r) => t.match(r)?.[0] ?? [])
-  if (need.length) notes.push(`${need.join('、')}聽到了，到「同行需求」點一下是誰`)
   if (!month && !start && /暑假|寒假|過年|連假/.test(t)) notes.push(`${t.match(/暑假|寒假|過年|連假/)![0]}是幾月幾號出發？`)
   if (/過敏|用藥|吃藥/.test(t)) notes.push('過敏和用藥請到「同行需求」自己寫，這個我不猜')
   return { calls, notes }

@@ -85,6 +85,9 @@ describe('再走一次找到的', () => {
   it.each([['去沖繩玩五天', 5, 1], ['去東京3天', 3, 1], ['東京三天、京都兩天', 5, 2], ['東京三晚、京都兩晚', 6, 2], ['去法國巴黎玩七天', 7, 1]])('「%s」是 %i 天 %i 站', (x, days, stops) => { const t = on(x); expect([t.days, t.stops.length]).toEqual([days, stops]) })
   it('兩大兩小，爸爸會暈車，還是四個人，暈車要說聽到了', () => {
     const x = '去台南三天，兩大兩小，爸爸會暈車'; expect(on(x).members).toHaveLength(4); expect(fill(x, createTrip({}, ctx()), '2027-01-01T08:00').notes.join()).toContain('暈車')
+    const y = on('去台南三天，兩大兩小、一個長輩，媽媽會暈車，小的要推車')
+    expect(y.members.filter((m) => m.guessed?.length).map((m) => [m.name, m.guessed])).toEqual([['媽媽', ['走不久', '會暈車']], ['小孩 1', ['要午睡', '要推車']], ['小孩 2', ['要午睡']]])
+    expect(fill('帶爸媽和兩個小孩去台南，小的要午睡，媽媽走不久', createTrip({}, ctx()), '2027-01-01T08:00').notes).toEqual([])
     expect(fill('爸爸會暈車，女兒三歲要午睡', createTrip({}, ctx()), '2027-01-01T08:00').calls).toEqual([])
     expect(on('去台南三天，兩大兩小，帶爸媽').members).toHaveLength(6); expect(saidPeople('兩個人去台南', createTrip({}, ctx()), '2027-01-01T08:00')).toBe(true)
   })
