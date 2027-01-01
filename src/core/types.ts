@@ -38,6 +38,11 @@ export interface Hope {
   level: 'must' | 'want' | 'ref'; by: string; at: string
   /** 人自己標記已經滿足 */
   done: boolean
+  /** 從哪個連結、截圖或貼上的文字整理出來的，和原文那一小段 */
+  from?: string; quote?: string; type?: 'sight' | 'food'
+  /** 這個來源整理過了 */
+  sorted?: true
+  /** 示範借來的名字，不是真的從圖裡看到的 */ sim?: true
 }
 export interface Item {
   id: string; time: string; title: string; why: string; cost: Costs; prep: string[]; onDay: string[]; backup: string
