@@ -29,7 +29,7 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
     item(newId(), '11:00', abroad ? '去機場' : '搭車回家', { prep: ['查好最晚出發時間'], onDay: ['提早到'], backup: '改搭計程車' }),
   ])
   const sight = (s: Spot, time: string, backup = '') => item(newId(), time, s.name, { prep: ['確認當天有開', '需要的話先訂票'], backup })
-  /** 換到下一站：上午移動，那一站沒有別的整天才在下午排一個景點。 */
+  /** 換到下一站：上午移動，整天排不完的才在下午排一個。 */
   const change = (to: string, s?: Spot) => day('move', `到${to}`, [
     item(newId(), '09:00', '早餐、退房', { onDay: ['檢查插座和浴室', '數行李'] }),
     item(newId(), '10:00', `搭車到${to}`, { prep: ['查好班次和要多久', '需要的話先訂票'], onDay: ['提早到車站', '行李放好再坐下'], backup: '查好下一班' }),
@@ -56,7 +56,7 @@ export function scaffold(t: Trip, newId: () => string): Day[] {
   }
   for (const n of todo) {
     const k = stopOn(t, n), q = queue.get(k) ?? [], go = moveOn(t, n), left = todo.filter((x) => x >= n && kinds.get(x) === 'main' && stopOn(t, x) === k).length
-    if (go) plan.push(change(go.to.name, left ? undefined : q.shift()))
+    if (go) plan.push(change(go.to.name, q.length > left * 2 ? q.shift() : undefined))
     else if (kinds.get(n) === 'main') plan.push(full(k, q.splice(0, q.length > left ? 2 : 1)))
     else plan.push(kinds.get(n) === 'rest' ? rest() : light())
   }

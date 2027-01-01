@@ -14,7 +14,7 @@ const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
 function stateOf(t: Trip, m: Member): [string, string] {
   const r = t.replies[m.id]
   if (r) return r.stale ? ['改過，要再看', 'mid'] : r.ok ? ['可以', 'ok'] : ['想調整', 'bad']
-  return t.invited[m.id] ? ['等回覆', 'mid'] : ['還沒邀請', '']
+  return t.invited[m.id] ? ['等回覆', 'mid'] : m.age === 'kid' ? ['跟著大人', ''] : ['還沒邀請', '']
 }
 /** 選分工：只影響先看到什麼。 */
 function Duties({ m }: { m: Member }) {
@@ -23,22 +23,23 @@ function Duties({ m }: { m: Member }) {
 }
 /** 定案：大家看過、沒意見了，開團的人按下去；想再改就打開。 */
 function Settle({ trip, boss }: { trip: Trip; boss: boolean }) {
-  const ok = trip.members.slice(1).filter((m) => trip.replies[m.id]?.ok && !trip.replies[m.id]!.stale).length, n = trip.members.length - 1
+  // 小孩不用回覆
+  const asks = trip.members.slice(1).filter((m) => m.age !== 'kid' || trip.invited[m.id]), ok = asks.filter((m) => trip.replies[m.id]?.ok && !trip.replies[m.id]!.stale).length, n = asks.length
   if (trip.settled) return <Card cls="settled"><p class="finished"><Icon n="check" size={28} />定案了</p><p class="hint">{boss ? '大家還能討論，只有你能直接改。' : '想改就提議，開團的人會看到。'}</p>{boss && <button class="wide" onClick={() => act('trip.settle', { done: false })}>再打開，讓大家改</button>}</Card>
-  if (!trip.plan.length || !n) return null
-  return <Card title="定案" icon="check"><div class="agree" role="img" aria-label={`${n} 人裡 ${ok} 人說可以`}>{trip.members.slice(1).map((m) => { const r = trip.replies[m.id]; return <span key={m.id} class={r?.ok && !r.stale ? 'on' : ''}><Icon n={m.age} size={26} /></span> })}<b>{ok === n ? '大家都說可以' : `${ok} 人說可以，還差 ${n - ok} 人`}</b></div>
+  if (!trip.plan.length || trip.members.length < 2) return null
+  return <Card title="定案" icon="check"><div class="agree" role="img" aria-label={`${n} 人裡 ${ok} 人說可以`}>{asks.map((m) => { const r = trip.replies[m.id]; return <span key={m.id} class={r?.ok && !r.stale ? 'on' : ''}><Icon n={m.age} size={26} /></span> })}<b>{ok === n ? '大家都說可以' : `${ok} 人說可以，還差 ${n - ok} 人`}</b></div>
     {boss ? <button class={`wide ${ok === n ? 'primary big' : ''}`} onClick={() => act('trip.settle', { done: true })}><Icon n="check" />就這樣定案</button> : <p class="hint">現在大家都能改。定案由開團的人按。</p>}</Card>
 }
 /** 一起去的人：誰回覆了、在談什麼、能不能定案。 */
 export function People({ trip, boss }: { trip: Trip; boss: boolean }) {
   const me = myId(trip), rest = trip.members.slice(1)
-  const first = rest.find((m) => !trip.invited[m.id])
+  const first = rest.find((m) => !trip.invited[m.id] && m.age !== 'kid')
   const real = isLinked(trip), asked = !boss || !!trip.settled || rest.some((m) => trip.invited[m.id] || trip.replies[m.id])
   return <>
     {asked && <><Settle trip={trip} boss={boss} /><Card title="大家在談" icon="chat"><Discuss trip={trip} all /></Card></>}
     <Card title={rest.length ? '一起去的人' : '只有你一個人'} icon="needs">
       {rest.map((m) => { const [word, tone] = stateOf(trip, m), mine = m.id === me; return <div class="person" key={m.id}><span class="face"><Icon n={m.age} size={30} /></span><b>{m.name}{mine && '（你）'}</b><em class={tone}>{word}</em>{(boss || mine) && <Duties m={m} />}
-        {!boss ? null : real ? trip.invited[m.id] ? <div class="pair"><button onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />再傳一次</button><button onClick={() => { if (act('member.uninvite', { member: m.id })) toast(`${m.name}的連結打不開了`) }}>收回</button></div>
+        {!boss || (m.age === 'kid' && !trip.invited[m.id]) ? null : real ? trip.invited[m.id] ? <div class="pair"><button onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />再傳一次</button><button onClick={() => { if (act('member.uninvite', { member: m.id })) toast(`${m.name}的連結打不開了`) }}>收回</button></div>
           : <button class={m === first ? 'primary' : ''} onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />邀請一起編</button>
         : trip.invited[m.id] ? <button onClick={() => setAs(m.id)}><Icon n="phone" />用他的手機看</button> : <button class={m === first ? 'primary' : ''} onClick={() => { if (act('member.invite', { member: m.id })) toast(`邀請${m.name}（模擬，沒有真的傳出去）`) }}><Icon n="trip" />邀請一起編</button>}</div> })}
       {!rest.length && <p class="hint">在「去哪裡」加上一起去的人。</p>}
