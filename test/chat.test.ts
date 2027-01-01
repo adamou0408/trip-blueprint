@@ -18,7 +18,7 @@ describe('模擬的 AI', () => {
     ['想泡温泉', [{ name: 'hope.add', input: { text: '泡温泉', level: 'want' } }]],
     ['第二天改轻松一点', [{ name: 'day.update', input: { id: base.plan[1]!.id, kind: 'easy' } }]],
   ])('聽得懂「%s」', async (text, calls) => expect((await say(text)).preview!.calls).toEqual(calls))
-  it.each([['現在狀況如何', '步'], ['还缺什么', '還缺：'], ['大概花多少錢', '花多少：'], ['還缺什麼、花多少、改過什麼', '改過什麼：'], ['整趟狀況一次看', '每天：'], ['第一天做什麼', '第 1 天'], ['第九十天', '還沒有'], ['去哪好', '三個'], ['哈囉', '還不會']])('回答「%s」，不改行程', async (text, has) => {
+  it.each([['現在狀況如何', '步'], ['还缺什么', '還缺：'], ['大概花多少錢', '花多少：'], ['還缺什麼、花多少、改過什麼', '改過什麼：'], ['整趟狀況一次看', '每天：'], ['第一天做什麼', '第 1 天'], ['第九十天', '還沒有'], ['去哪好', '推薦'], ['哈囉', '還不會']])('回答「%s」，不改行程', async (text, has) => {
     const r = await say(text)
     expect(r.text).toContain(has); expect(r.preview).toBeUndefined()
   })

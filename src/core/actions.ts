@@ -13,6 +13,7 @@ import { nowOf, weatherOf } from './road'
 import { CARE, CARES, isOff, oldCares } from './cares'
 import { review, reviewGaps } from './review'
 import { versus } from './versus'
+import { whereBoard } from './where'
 import { isWholeCountry } from './cities'
 import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
@@ -207,6 +208,10 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
 
+  'places.best': def({
+    title: '去哪裡：全部看過，只推薦一個', level: 'read', roles: ALL, input: z.object({ places: z.array(placeId).min(1).max(20).optional() }),
+    run: (t, i, ctx) => whereBoard(t, watchOf(t, whoami(t, ctx).id), i.places),
+  }),
   'places.versus': def({
     title: '兩三個地方並排比', level: 'read', roles: ALL, input: z.object({ places: z.array(placeId).min(1).max(3).optional() }),
     run(t, i, ctx) { const set = watchOf(t, whoami(t, ctx).id), all = compare(t, set), ids = i.places ?? t.shortlist; return versus(t, ids.flatMap((id) => all.filter((c) => c.place.id === id)), set) },

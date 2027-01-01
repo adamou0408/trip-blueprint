@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
+import { boardError, type Board } from '../src/core/best'
 import { linksOf, noCodes, readReceipt, slotsOf } from '../src/core/book'
 import { findCity } from '../src/core/cities'
 import { alertOf, CARE, CARE_CAT, CARES, hoursApart, look, unknownOf } from '../src/core/cares'
@@ -508,5 +509,20 @@ describe('交通和住宿：一段一段比，去外面訂，再記回來', () =
     expect(noCodes('BR198 早上 9:30')).toBe('BR198 早上 9:30')
     for (const x of ['訂位代號 X7K2PQ', '確認碼：ABCDEF', '訂單 8823910457', '護照 312345678']) expect(noCodes(x)).toContain('（不存）')
     expect(JSON.stringify(shareOf(pick(t, home!.id, 7777, { title: '晚班' }), true))).not.toContain('晚班')
+  })
+})
+
+describe('去哪裡：全部看過，只推薦一個', () => {
+  const board = (x: Partial<Trip>, places?: string[]) => execute({ ...createTrip({}, P), ...x }, 'places.best', places ? { places } : {}, P).result as Board
+  it('每個地方都看過，都說得出原因；不推薦橙色警示、飛太久的', () => {
+    for (const days of [3, 5, 9]) for (const wishes of [[], ['sea'], ['snow', 'spa']] as Wish[][]) for (const maxHours of [null, 4]) {
+      const b = board({ days, wishes, maxHours }); expect(boardError(b, PLACES.map((p) => [p.id, p.name]))).toBeNull()
+      expect(b.options.every((o) => o.why)).toBe(true); if (b.pick) expect(placeOf(b.pick).safety).not.toBe('orange')
+    }
+    expect(board({ wishes: ['snow'], month: 7 }).pick).toBe('')
+  })
+  it('只在留著比的裡面推薦；沒選月份要說還沒算進去', () => {
+    const b = board({ days: 6, wishes: ['snow'] }, ['japan', 'switzerland']); expect(b.pick).toBe('japan'); expect(b.options).toHaveLength(2); expect(b.unknown.join()).toContain('天氣')
+    expect(b.options[1]!.why).not.toBe('')
   })
 })
