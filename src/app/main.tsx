@@ -11,7 +11,7 @@ import type { StationId, Trip } from '../core/types'
 import { SIMULATED } from '../core/words'
 import { Icon, Scene } from './art'
 import { Desk, useDesk } from './desk'
-import { Connect } from './connect'
+import { Connect, Devices } from './connect'
 import { Family, People } from './family'
 import { Guide } from './guide'
 import { Hopes } from './hopes'
@@ -56,7 +56,7 @@ function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void;
       {trip.stops.length > 0 && <Guide trip={trip} go={go} people={() => setTab('people')} log={log} cost={<Breakdown trip={trip} edit={edit} />} />}
       <Chat trip={trip} />
       <Hopes trip={trip} edit={edit} />
-      {boss && isLinked(trip) && <Connect trip={trip} />}
+      {boss && isLinked(trip) && <Connect />}
       {boss && <Fold title="更多" icon="other"><div class="tools foot"><button onClick={() => exportTrip(trip)}><Icon n="down" />匯出</button>{del ? <><button class="danger" onClick={() => void deleteTrip(trip.id)}>真的刪除</button><button onClick={() => setDel(false)}>留著</button></> : <button onClick={() => setDel(true)}><Icon n="trash" />刪除</button>}</div></Fold>}
     </>}
     {tab === 'table' && <Table trip={trip} edit={edit} />}
@@ -135,6 +135,7 @@ function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
     {cloud && <label class="field pass"><Icon n="cloud" /><input type="password" autocomplete="off" aria-label="測試通行碼" placeholder="測試通行碼，存到雲端用" value={pass} onInput={(e) => { setPass(e.currentTarget.value); setCode(e.currentTarget.value.trim()) }} /></label>}
     {trips.length > 0 && <><h2 class="row">我的旅行<button class="text" aria-pressed={tidy} onClick={() => setTidy(!tidy)}>{tidy ? '好了' : '整理'}</button></h2><div class="tiles">{trips.map((t) => <div key={t.id} class="tile"><button onClick={() => openTrip(t.id)}><Scene kind={sceneOf(t)} seed={t.id} look={lookOf(t)} /><b>{t.name}</b><small>{t.days} 天，{t.members.length} 人{t.example && '，範例'}</small></button>
       {tidy && (sure === t.id ? <button class="danger" onClick={() => void deleteTrip(t.id)}>真的拿掉</button> : <button aria-label={`拿掉${t.name}`} onClick={() => setSure(t.id)}><Icon n="trash" />拿掉</button>)}</div>)}</div></>}
+    {cloud && <Devices some={trips.some(isLinked)} />}
     <Festivals />
     <h2>看別人怎麼玩</h2><div class="refs">{EXAMPLES.map((e) => <TripCard key={e.id} example x={{ id: e.id, name: e.name, groups: e.groups, party: { adult: e.party[0]!, elder: e.party[1]!, kid: e.party[2]! }, stops: e.stops.map(([place, name, nights]) => ({ place, name, nights })), plan: e.days, spots: e.spots.map((s) => ({ ...s, type: 'sight' as const, note: '' })) }} onClick={() => openExample(e.id)} />)}</div>
     <Habits />

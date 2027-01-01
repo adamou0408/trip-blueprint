@@ -70,11 +70,18 @@ try {
   await btn('全部收回').click(); await page.getByText('都打不開了').waitFor()
   const gone = await phone(pub); await gone.getByText('這個分享已經收回').waitFor()
   await tab('規劃')
+  // 電腦輸入手機給的號碼，看到同一批；那邊改的這邊看得到；登出別台後就進不去
+  await btn('返回').click(); await page.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await btn('這台有旅行，給我號碼').click(); const code = await page.getByLabel('號碼', { exact: true }).innerText(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/號碼.png` })
+  const pc = await phone('http://localhost:4182/'); await pc.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await pc.getByLabel('另一台的號碼').fill(code); await pc.getByRole('button', { name: '接上另一台' }).click()
+  await pc.locator('.tile button').first().click(); await pc.getByLabel('旅行名稱').fill('電腦上改的'); await pc.getByLabel('旅行名稱').blur(); await until(async () => (await row()).name === '電腦上改的', '電腦改的沒有存到')
+  await pc.locator('.fold > summary', { hasText: '接上我電腦的 Claude' }).click(); await pc.getByRole('button', { name: '做一把鑰匙' }).click(); await pc.getByLabel('連接指令').waitFor(); if (SHOTS) await pc.screenshot({ path: `${SHOTS}/電腦.png` })
+  await page.reload(); await page.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await btn('手機掉了，登出其他裝置').click(); await btn('真的登出其他裝置和 Claude').click(); await page.getByText('都登出了').waitFor()
+  await pc.reload(); await pc.getByText('這台已經登出').waitFor(); await page.locator('.tile button').first().click()
   // 別處改過，重新打開會更新
   const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
   await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
   await page.reload(); await page.waitForFunction(() => document.querySelector('.title')?.value === '別處改的名字')
   await page.locator('.fold > summary', { hasText: '更多' }).click(); await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
-  console.log('伺服器版：存檔、斷網補送、家人連結、分享連結、更新、刪除都通過')
+  console.log('伺服器版：存檔、斷網補送、家人連結、分享連結、兩台同一批、更新、刪除都通過')
 } catch (e) { console.error(String(e).slice(0, 900)); bad = 1 } finally { await browser.close(); web.close(); await v.close() }
 process.exit(bad)

@@ -144,4 +144,48 @@ describe('伺服器', () => {
     const { member, t } = await guest(), key = await aiKey(t); expect((await rpc(key, 'tools/list')).status).toBe(200)
     await act('member.uninvite', { member }); expect(await tool(key, 'list_missing')).toEqual({ bad: true, v: '找不到這趟旅行' })
   })
+
+  const keep = (t = token, me?: string, trip = id) => call('POST', `/api/trips/${trip}/mine`, {}, { ...auth(t), ...(me ? { 'x-me': me } : {}) })
+  const person = async () => (await keep()).data.me as string
+  const ids = async (me: string) => ((await call('GET', '/api/me/trips', undefined, auth(me))).data.trips as { id: string }[]).map((t) => t.id)
+  const pair = async (me: string) => (await call('POST', '/api/me/code', {}, auth(me))).data.code as string
+  const claim = (code: string, me?: string) => call('POST', '/api/me/claim', { code }, me ? { 'x-me': me } : {})
+  const another = async () => (await call('POST', '/api/trips', { name: '第二趟' }, { 'x-test-code': 'open' })).data as { trip: { id: string }; token: string }
+  it('手機和電腦看到同一批：號碼只能用一次，會過期，原本各自的旅行合在一起', async () => {
+    const phone = await person(), b = await another(), pc = (await keep(b.token, undefined, b.trip.id)).data.me as string
+    expect([await ids(phone), await ids(pc)]).toEqual([[id], [b.trip.id]])
+    const code = await pair(phone), r = await claim(`${code.slice(0, 5).toLowerCase()}-${code.slice(5)}`, pc); expect(r.status).toBe(201)
+    for (const k of [phone, pc, r.data.me]) expect((await ids(k)).sort()).toEqual([id, b.trip.id].sort())
+    expect((await claim(code)).status).toBe(404)
+    const old = await pair(phone); await m.sql("UPDATE people_keys SET created_at = '2020-01-01T00:00:00.000Z' WHERE kind = 'code'"); expect((await claim(old)).status).toBe(404)
+    // 直接用裝置的鑰匙開行程，是同一個人、同樣的權限
+    const open = await call('GET', `/api/trips/${id}`, undefined, auth(pc)); expect(open.data.me.role).toBe('planner'); expect((await act('trip.rename', { name: '電腦改的' }, pc)).status).toBe(200)
+    expect(JSON.stringify(await m.sql('SELECT * FROM people_keys'))).not.toContain(phone)
+  })
+  it('登出其他裝置：別台、AI、以前每一趟的鑰匙都失效，只留這一台', async () => {
+    const phone = await person(), lost = (await claim(await pair(phone))).data.me as string, ai = (await call('POST', '/api/me/ai-key', {}, auth(phone))).data.token as string
+    expect((await call('DELETE', '/api/me/devices', undefined, auth(phone))).status).toBe(200)
+    const see = async (k: string) => (await call('GET', `/api/trips/${id}`, undefined, auth(k))).status
+    expect([await see(phone), await see(lost), await see(token), (await rpc(ai, 'tools/list')).status]).toEqual([200, 404, 404, 401])
+    expect((await call('GET', '/api/me/trips', undefined, auth(lost))).status).toBe(401); expect((await keep(phone, lost)).status).toBe(401)
+  })
+  it('接一次 AI 就看得到自己的每一趟，好幾趟時要說哪一趟；別人的看不到', async () => {
+    const me = await person(), key = (await call('POST', '/api/me/ai-key', {}, auth(me))).data.token as string
+    expect((await tool(key, 'list_missing')).bad).toBe(false)
+    const b = await another(), c = await another(); await keep(b.token, me, b.trip.id)
+    expect(JSON.parse((await tool(key, 'list_trips')).v).map((t: any) => t.name).sort()).toEqual(['測試', '第二趟'])
+    expect((await tool(key, 'list_missing')).v).toContain('list_trips'); expect(JSON.parse((await tool(key, 'read_trip', { trip: b.trip.id })).v).name).toBe('第二趟')
+    expect(await tool(key, 'read_trip', { trip: c.trip.id })).toEqual({ bad: true, v: '找不到這趟旅行' })
+    expect((await tool(key, 'submit_drafts', { trip: id, drafts: [{ field: 'spots', title: '景點', why: '查過官網，沒找到', options: [] }] })).bad).toBe(false); expect((await trip()).drafts).toHaveLength(1)
+    // AI 的鑰匙不能走畫面，也不能拿號碼或登出別人
+    for (const [k, u] of [['GET', `/api/trips/${id}`], ['GET', '/api/me/trips'], ['POST', '/api/me/code'], ['DELETE', '/api/me/devices'], ['POST', `/api/trips/${id}/mine`]] as const) expect([401, 404]).toContain((await call(k, u, k === 'POST' ? {} : undefined, auth(key))).status)
+    expect((await rpc(me, 'tools/list')).status).toBe(401)
+    await call('DELETE', '/api/me/ai-key', undefined, auth(me)); expect((await rpc(key, 'tools/list')).status).toBe(401)
+  })
+  it('家人的旅行也能放進來；被收回就不見，開團的人打開家人的連結不會降級', async () => {
+    const { member, t } = await guest(), fam = (await keep(t)).data.me as string, boss = await person()
+    expect(await ids(fam)).toEqual([id]); await keep(t, boss); expect((await call('GET', `/api/trips/${id}`, undefined, auth(boss))).data.me.role).toBe('planner')
+    await act('member.uninvite', { member }); expect(await ids(fam)).toEqual([]); expect((await call('GET', `/api/trips/${id}`, undefined, auth(fam))).status).toBe(404)
+    await call('DELETE', `/api/trips/${id}`, undefined, auth(boss)); expect(await ids(boss)).toEqual([])
+  })
 })
