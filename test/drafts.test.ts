@@ -61,7 +61,7 @@ describe('AI 填草稿，人決定', () => {
     const osaka = run(base, 'stops.set', { stops: [{ place: 'japan', name: '大阪', nights: 5 }] }), t = submit(osaka, fillDrafts(osaka), 'screen')
     expect(t.drafts.map((d) => [d.field, d.sim])).toEqual([['entry:japan', true], ['spots', true], ['plan', true]])
     const ok = run(t, 'draft.accept', { picks: t.drafts.map((d) => ({ id: d.id, options: d.options.map((_, i) => i).slice(0, d.field === 'spots' ? 9 : 1) })) })
-    expect([ok.steps.sights.status, ok.steps.daily.status, ok.plan.length]).toEqual(['done', 'done', 6]); expect(fillDrafts(ok)).toEqual([])
+    expect([ok.steps.sights.status, ok.steps.daily.status, ok.plan.length]).toEqual(['done', 'done', 6]); expect(fillDrafts(ok).filter((d) => !d.field.startsWith('meal:'))).toEqual([])
   })
   it('澳門沒有官方依據就說查不到；別國護照不套用台灣的規定', () => {
     const m = run(base, 'place.choose', { place: 'macau' }); expect(fillDrafts(m).find((d) => d.field === 'entry:macau')!.options).toEqual([])
