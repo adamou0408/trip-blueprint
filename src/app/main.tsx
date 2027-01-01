@@ -74,7 +74,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   // AI 先填：走到這一步就看得到填好的草稿，採用了才算
   useEffect(() => { if (edit) fillStep(trip, id) }, [id])
-  const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !d.field.startsWith('offer:'))
+  const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !/^(offer:|sort:|wishes)/.test(d.field))
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
     if (!trip.start) return go('pick')

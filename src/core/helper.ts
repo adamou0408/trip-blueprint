@@ -4,6 +4,7 @@ import { EXAMPLES } from './examples'
 import { stopOn } from './legs'
 import { placeOf } from './places'
 import { scaffold } from './scaffold'
+import { isSortField } from './sort'
 import { specOf, spotGoal } from './spec'
 import type { Call, Source, Spot, Trip } from './types'
 
@@ -55,4 +56,4 @@ function townOf(t: Trip, e: (typeof EXAMPLES)[number], name: string): string | n
   return t.stops.find((s) => s.place === place && (place === 'taiwan' || place === 'dolomites' || s.name === town || s.name === placeOf(place).name))?.name ?? null
 }
 /** 要真的 AI 才查得到的格子。 */
-export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }
+export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }
