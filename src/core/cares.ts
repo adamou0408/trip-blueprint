@@ -38,6 +38,7 @@ export interface Alert { by: string; level: Place['safety']; updated: string; re
 const own = <T>(all: object, place: string): T | undefined => (all as Record<string, T>)[place] ?? (all as Record<string, T>)[entryKey(place)]
 const first = (x: { sources: [string, string][] }): Source => ({ title: x.sources[0]![0], url: x.sources[0]![1], checkedAt: safety.checkedAt })
 const told = (x: Checked | undefined, note = ''): Look => (x ? { state: x.tone, text: x.text + note, src: first(x) } : NONE)
+export const SAFETY_CHECKED_AT = safety.checkedAt
 export const alertOf = (place: string) => own<Alert>(safety.alert, place)
 const climate = data.climate as Record<string, { city: string; url: string; high: number[]; low: number[]; rain: number[]; wet: number[] }>
 export interface Weather { city: string; month: number; high: number; low: number; rain: number; wet: number; src: Source }

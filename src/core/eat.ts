@@ -1,7 +1,7 @@
 import demo from '../data/eats.json'
 import { estimate, legsOf } from './estimate'
 import { recommend, type Board, type Mark, type Scored } from './best'
-import { kmApart } from './review'
+import { kmApart, stopOn } from './legs'
 import type { Day, Eat, Item, Range, Source, Trip } from './types'
 
 /** 每天的每一餐：附近各種吃法都看過，照同行的人只推薦一個。只用行程和查到的資料，沒查到就說沒查到。 */
@@ -26,7 +26,7 @@ export const mealAt = (t: Trip, item: string) => mealsOf(t).find((m) => m.item.i
 export const pickedOf = (t: Pick<Trip, 'eats'>, item: string) => t.eats.find((e) => e.item === item && e.state === 'picked')
 export const mealField = (item: string) => `meal:${item}`
 /** 這一餐屬於哪一站；連住好幾個城市時，餐廳不能跨城市推薦。 */
-export function stopAt(t: Trip, n: number) { let at = 0; for (const s of t.stops) { at += s.nights; if (n < at) return s } return t.stops.at(-1) }
+export const stopAt = (t: Trip, n: number) => t.stops[stopOn(t, n)]
 
 export interface Diners { /** 說得出名字的過敏或不能吃 */ avoid: string[]; /** 只寫了會過敏，沒寫對什麼 */ vague: boolean; veg: boolean; kid: boolean; slow: boolean; heads: number }
 /** 從每個人的需求整理出吃飯要顧的事；過敏沒寫清楚就說沒寫清楚，不猜。 */

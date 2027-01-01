@@ -29,7 +29,7 @@ try {
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const wish = async (t) => { await page.getByLabel('許願或參考').fill(t); await btn('放進清單').click() }
   await page.goto('http://localhost:4182/')
-  await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
+  await page.getByText('有測試通行碼').click(); await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
   await page.getByText('測試中，還沒開放').waitFor(); if (await row()) fail('通行碼錯了還能建立')
   await page.getByLabel('測試通行碼').fill('測試'); await btn('開始一趟旅行').click()
   await page.locator('.fold > summary', { hasText: '許願清單' }).click()

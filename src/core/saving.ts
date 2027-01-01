@@ -157,13 +157,13 @@ export function savedNow(t: Trip): Saved[] {
   const on = (s: Saved) => s.way === 'date' ? t.start === s.ref : s.way === 'stay' ? t.offers.some((o) => (o.id === s.ref && o.state !== 'idea') || (o.title === s.ref && !t.offers.some((x) => x !== o && x.slot === o.slot && x.state !== 'idea'))) : s.way === 'meal' ? t.plan.some((d) => d.items.some((i) => i.onDay.includes(s.ref))) : t.start === s.start && t.deadlines.some((d) => d.title === s.ref)
   return t.saved.filter(on)
 }
-export interface SavingView { board: Board; got: Saved[]; /** 採用過的加起來大概省多少；示範和沒有金額的不算 */ total: Range | null }
+export interface SavingView { board: Board; got: Saved[]; /** 採用過的加起來大概省多少；示範和沒有金額的不算 */ total: Range | null; /** 算不出省多少時說一聲，不猜 */ note: string }
 /** 五種都看過；已經採用的拿掉，剩下的才推薦。 */
 export function savings(t: Trip, today: string): Saving[] {
   const got = new Set(savedNow(t).map((x) => x.ref))
   return [date(t, today), stay(t), pass(t, today), meal(t), ticket(t)].map((x) => ((x.ref && got.has(x.ref)) || (x.way === 'date' && x.no && got.has(t.start)) ? cannot(x.way, '已經採用了') : x))
 }
 export function savingView(t: Trip, today: string): SavingView {
-  const list = savings(t, today), got = savedNow(t), paid = got.filter((x) => x.save && !x.sim), top = recommend('saving', list).pick, lack = list.find((x) => x.id === top)?.lack, b = recommend('saving', list, lack ? { unknown: [lack] } : {})
-  return { board: b, got, total: paid.length ? paid.reduce<Range>((a, x) => [a[0] + x.save![0], a[1] + x.save![1]], [0, 0]) : null }
+  const list = savings(t, today), got = savedNow(t), paid = got.filter((x) => x.save && !x.sim), top = recommend('saving', list).pick, one = list.find((x) => x.id === top), lack = one?.lack, bare = [...new Set(t.stops.filter((s) => s.place === 'other').map((s) => s.name))], b = recommend('saving', list, lack ? { unknown: [lack] } : {})
+  return { board: b, got, total: paid.length ? paid.reduce<Range>((a, x) => [a[0] + x.save![0], a[1] + x.save![1]], [0, 0]) : null, note: bare.length ? `${bare.join('、')}還沒有價格資料，能省多少先不估` : one && !one.save ? '能省多少先不估' : '' }
 }

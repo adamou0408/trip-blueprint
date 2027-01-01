@@ -10,7 +10,7 @@ import { LAND } from './worldmap'
 /** 亮點：三張圖，一眼看出這趟在玩什麼。 */
 export function Best({ x, best }: { x: Shared; best: Glance['best'] }) {
   if (!best.length) return null
-  return <div class="best shine">{best.map((b) => <figure key={b.name}><SpotArt art={artFor(b.name, undefined, b.day ? x.plan[b.day - 1]!.title : '')} place={placeOf(b.place).scene} /><figcaption>{b.name}{b.day && <small>第 {b.day} 天</small>}</figcaption></figure>)}</div>
+  return <div class="best shine">{best.map((b) => <figure key={b.name}><SpotArt art={artFor(b.name, undefined, b.day && !x.plan[b.day - 1]!.title.includes('、') ? x.plan[b.day - 1]!.title : '')} place={placeOf(b.place).scene} /><figcaption>{b.name}{b.day && <small>第 {b.day} 天</small>}</figcaption></figure>)}</div>
 }
 /** 適合誰、花多少、累不累。 */
 export function Fit({ x, g }: { x: Shared; g: Glance }) {

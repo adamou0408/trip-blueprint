@@ -1,7 +1,7 @@
 import { isWholeCountry, whereIs } from './cities'
 import { estimate, legsOf } from './estimate'
 import { placeOf } from './places'
-import { kmApart } from './review'
+import { kmApart } from './legs'
 import { recommend, type Board, type Scored } from './best'
 import { legScores, ON_SPOT, RIDE_NAME, type Ends, type Ride } from './ride'
 import type { CostKey, CostLine, Offer, Range, Stop, Trip } from './types'

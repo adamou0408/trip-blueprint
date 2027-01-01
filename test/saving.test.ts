@@ -25,6 +25,11 @@ describe('主動省錢建議', () => {
       expect(board.options.every((o) => o.why.length > 0 && o.why.length <= 80 && (!o.save || (o.save[0] >= 0 && o.save[0] <= o.save[1])))).toBe(true)
     }
   })
+  it('還沒有資料的城市不猜金額，直接說先不估', () => {
+    const t = trip('other', '巴黎', 5, '2027-05-01'), v = view(t)
+    expect(t.costs.stay).toBeUndefined(); expect(v.board.options.every((o) => o.save === null)).toBe(true); expect(boardError(v.board)).toBeNull()
+    expect(v.note).toBe('巴黎還沒有價格資料，能省多少先不估'); expect(view(osaka).note).toBe('')
+  })
   it('換日期：避開週六晚上，金額不超過住宿估計；會多請假就說', () => {
     const x = way(osaka, 'date'), t = adopt(osaka, 'date')
     expect(x.plus[0]).toBe('少住 1 個週六晚上'); expect(x.save![1]).toBeLessThan(osaka.costs.stay!.range[1]); expect(x.minus.join()).toContain('請')

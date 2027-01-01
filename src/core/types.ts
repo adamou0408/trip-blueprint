@@ -29,7 +29,7 @@ export interface CostLine { range: Range; status: CostStatus; basis: string; sou
 export interface Decision {
   id: string; station: StationId; choice: string; rejected: string; reason: string; source: string; at: string; by: string
 }
-export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string; /** 星期幾公休，0 是星期日；空的是天天開，沒寫是還沒查 */ closed?: number[]; /** 緯度、經度 */ at?: [number, number]; /** 從哪個願望來的 */ from?: string }
+export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string; /** 星期幾公休，0 是星期日；空的是天天開，沒寫是還沒查 */ closed?: number[]; /** 緯度、經度 */ at?: [number, number]; /** 從哪個願望來的 */ from?: string; /** 在哪一站，寫站名 */ near?: string | undefined }
 /** 許願和參考來源：一句話、連結或截圖。level 由規劃者決定。 */
 export interface Hope {
   id: string; kind: 'hint' | 'link' | 'shot'; text: string; url: string
