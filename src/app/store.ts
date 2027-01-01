@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ActionError, confirm, createTrip, execute, oldWish, upgrade, type Ctx, type Preview } from '../core/actions'
+import { ActionError, confirm, createTrip, execute, oldWish, seenOf, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
 import { copyShared, shareOf, type Shared } from '../core/share'
+import { dropDrafts } from './draft'
 import { dropShots, sweepShots } from './shots'
 import { ids, newSeed } from '../core/ids'
 import * as cloud from './cloud'
@@ -12,9 +13,9 @@ import type { Role, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
-interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 正在看哪個節慶，還沒開始規劃 */ festival: Festival | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
+interface State { trips: Trip[]; current: string | null; role: Role; toast: string; /** 剛存好的那一步，可以馬上復原 */ saved: { id: string; text: string } | null; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; /** 正在看哪個節慶，還沒開始規劃 */ festival: Festival | null; /** 準備傳出去的連結 */ link: { url: string; text: string } | null; clock: { trip: string; at: string } | null }
 function load(): State {
-  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, festival: null, link: null, clock: null }
+  const empty: State = { trips: [], current: null, role: 'planner', toast: '', saved: null, unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, festival: null, link: null, clock: null }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits.map((h: Habit) => (h.id === 'wish' ? { ...h, wishes: h.wishes ?? oldWish(h) } : h)) : [], current: d.current ?? null } : empty
@@ -47,14 +48,22 @@ const ctx = (seed = newSeed()): Ctx => {
 let timer = 0
 export function toast(text: string) { set({ toast: text }); clearTimeout(timer); timer = window.setTimeout(() => set({ toast: '' }), 2600) }
 
+let savedTimer = 0
+/** 每改一次就說存好了，旁邊就能復原。 */
+function savedNow(t: Trip) {
+  const l = t.log.at(-1)!
+  set({ saved: { id: l.undoes || l.action === 'trip.restore' ? '' : l.id, text: l.summary } }); clearTimeout(savedTimer); savedTimer = window.setTimeout(() => set({ saved: null }), 5000)
+}
 /** 畫面的每個按鈕都走這裡。回傳是否成功。 */
 export function act(name: string, input: unknown = {}): boolean {
   const t = state.trips.find((x) => x.id === state.current)
   if (!t) return false
   try {
     const seed = newSeed()
-    const r = execute(t, name, input, ctx(seed))
-    if (r.trip !== t) { set({ trips: state.trips.map((x) => (x.id === t.id ? r.trip : x)) }); cloud.push(t.id, { name, input, seed }) }
+    const c = ctx(seed), seen = seenOf(t, c.actor.id)
+    const r = execute(t, name, input, c)
+    if (r.trip !== t) { set({ trips: state.trips.map((x) => (x.id === t.id ? r.trip : x)) }); cloud.push(t.id, { name, input, seed, seen }) }
+    if (r.trip !== t) savedNow(r.trip)
     // 假裝旅途中：做完一件，時間跳到下一件之前
     if (name === 'item.mark' && state.clock?.trip === t.id) setClock(r.trip, Math.round((Date.parse(state.clock.at.slice(0, 10)) - Date.parse(t.start)) / 864e5) + 1)
     return true
@@ -64,6 +73,8 @@ export function act(name: string, input: unknown = {}): boolean {
     return false
   }
 }
+/** 現在是誰在看：模擬家人手機時是那一位，不然是開團的人。 */
+export const myId = (t: Trip) => (state.role === 'planner' ? t.members[0]!.id : state.as ?? t.members[0]!.id)
 export const aiCtx = (seed?: string): Ctx => ({ ...ctx(seed), via: 'ai' })
 /** 人看過 AI 的提案後按下確認，整批一起寫入。 */
 export function confirmAi(p: Preview): boolean {
@@ -73,6 +84,7 @@ export function confirmAi(p: Preview): boolean {
   try {
     const next = confirm(t, p, aiCtx(seed))
     set({ trips: state.trips.map((x) => (x.id === t.id ? next : x)) })
+    savedNow(next)
     cloud.push(t.id, { calls: p.calls, version: p.version, seed })
     return true
   } catch (e) { if (!(e instanceof ActionError)) throw e; toast(e.message); return false }
@@ -117,7 +129,7 @@ function sweep() {
   blank = ''
   if (t) { set({ trips: state.trips.filter((x) => x !== t), current: null }); void cloud.remove(t.id).catch(() => {}) }
 }
-export const openTrip = (id: string | null) => { sweep(); set({ current: id, ...seat(id) }); if (id) cloud.pull(id) }
+export const openTrip = (id: string | null) => { sweep(); set({ saved: null, current: id, ...seat(id) }); if (id) cloud.pull(id) }
 /** 模擬用家人的手機看；null 回到規劃者。 */
 export const setAs = (id: string | null) => set({ as: id, role: id ? 'companion' : 'planner' })
 export const keepHabit = (h: Habit) => set({ habits: [...state.habits.filter((x) => x.id !== h.id), h] })
@@ -129,7 +141,7 @@ export function copy(x: Shared) { if (sharedToken) void cloud.shared(sharedToken
 
 const local = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 /** 現在幾點。試用時可以假裝已經出發。 */
-export function clock(t: Trip) { return state.clock?.trip === t.id ? { at: state.clock.at, pretend: true } : { at: local(), pretend: false } }
+export function clock(t?: Trip) { return t && state.clock?.trip === t.id ? { at: state.clock.at, pretend: true } : { at: local(), pretend: false } }
 /** 假裝走到第幾天，時間停在下一件事前 18 分鐘。 */
 export function setClock(t: Trip, day: number | null, lead = 18) {
   if (day === null) return set({ clock: null })
@@ -141,6 +153,7 @@ export function setClock(t: Trip, day: number | null, lead = 18) {
 /** 刪除只能由人在畫面上做，AI 沒有這個功能。 */
 export async function deleteTrip(id: string) {
   try { await cloud.remove(id) } catch { return toast('現在連不上，還沒刪除') }
+  dropDrafts(id)
   void dropShots(state.trips.find((t) => t.id === id)?.hopes.map((h) => h.shot).filter(Boolean) ?? [])
   set({ trips: state.trips.filter((t) => t.id !== id), current: null })
 }
@@ -153,15 +166,20 @@ export function exportTrip(t: Trip) {
 
 /** 伺服器的行程加上還沒送出的修改，重新算一次畫面。 */
 cloud.start({
+  version: (id) => state.trips.find((t) => t.id === id)?.version ?? 0,
   ready: (open) => { if (open) set({ cloud: true }); if (state.current) cloud.pull(state.current) },
   waiting: (waiting) => { if (waiting !== state.waiting) set({ waiting }) },
   refused: toast,
   merge(server, pending) {
     let t = upgrade(server)
     // 沒有新東西就不重畫，正在打的字才不會被蓋掉
-    if (!pending.length && state.trips.find((x) => x.id === t.id)?.version === t.version) return
+    if (!pending.length && state.trips.find((x) => x.id === t.id)?.log.at(-1)?.id === t.log.at(-1)?.id && state.trips.find((x) => x.id === t.id)?.version === t.version) return
     for (const p of pending) { const c = { ...ctx(p.seed), ...actorOf(t) }; try { t = 'calls' in p ? confirm(t, { calls: p.calls, version: t.version, summaries: [], changes: [] }, { ...c, via: 'ai' }) : execute(t, p.name, p.input, c).trip } catch { /* 伺服器會再判斷一次 */ } }
+    // 別人剛改了什麼，說一聲
+    const old = state.trips.find((x) => x.id === t.id), me = actorOf(t).actor.id
+    const news = old && t.log.length > old.log.length ? t.log.slice(-30).findLast((l) => l.who && l.who !== me && !old.log.some((o) => o.id === l.id)) : undefined
     set({ trips: state.trips.map((x) => (x.id === t.id ? t : x)) })
+    if (news && t.id === state.current) toast(`${news.by}：${news.summary}`)
   },
 })
 function actorOf(t: Trip) { const as = cloud.who(t.id), m = as ? t.members.find((x) => x.id === as) : t.members[0]; return { actor: { id: m?.id ?? 'me', name: m?.name ?? '我', role: (as ? 'companion' : 'planner') as Role } } }
@@ -190,6 +208,6 @@ async function arrive() {
 void arrive()
 addEventListener('hashchange', () => void arrive())
 // 別人改了，這裡也要看得到；正在打字時先不動
-const fresh = () => { if (state.current && document.visibilityState === 'visible' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) cloud.pull(state.current) }
+const fresh = () => { if (state.current && !document.querySelector('dialog[open]') && document.visibilityState === 'visible' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) cloud.pull(state.current) }
 document.addEventListener('visibilitychange', fresh)
-setInterval(fresh, 15_000)
+setInterval(fresh, 5_000)

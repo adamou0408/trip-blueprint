@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { hints, hopeTitle, LEVEL_NAME, placesIn, type hopeList } from '../core/hopes'
 import type { Hope, Trip } from '../core/types'
 import { Icon } from './art'
+import { useDraft } from './draft'
 import { dropShots, loadShot, saveShot } from './shots'
 import { act, query, toast } from './store'
 import { AddLine, Fold } from './ui'
@@ -41,14 +42,14 @@ function Row({ trip, h, edit }: { trip: Trip; h: ReturnType<typeof hopeList>[num
       <p class="hint">裡面想去哪？點一下變成景點</p>
       <div class="seg"><button aria-pressed={!food} onClick={() => setFood(false)}><Icon n="sights" size={18} />景點</button><button aria-pressed={food} onClick={() => setFood(true)}><Icon n="food" size={18} />餐廳</button></div>
       {names.length > 0 && <div class="chips">{names.map((n) => <button key={n} onClick={() => pick(n)}><Icon n="plus" size={18} />{n}</button>)}</div>}
-      <AddLine label="從這裡挑" placeholder="名稱" onAdd={pick} />
+      <AddLine label="從這裡挑" draft={`pick${h.id}`} placeholder="名稱" onAdd={pick} />
       <div class="tools"><button aria-pressed={h.done} onClick={() => act('hope.update', { id: h.id, done: !h.done })}><Icon n="check" />{h.done ? '取消滿足' : '已經滿足'}</button><button aria-label={`拿掉${title}`} onClick={() => act('hope.remove', { id: h.id })}><Icon n="trash" /></button></div>
     </>}
   </details>
 }
 /** 許願和參考來源放同一份清單，由規劃者標重要程度。 */
 export function Hopes({ trip, edit, open = false }: { trip: Trip; edit: boolean; open?: boolean }) {
-  const [v, set] = useState('')
+  const [v, set, old] = useDraft(`${trip.id}/hope`)
   const [level, setLevel] = useState<Level>('want')
   const [busy, setBusy] = useState(false)
   const list = query<ReturnType<typeof hopeList>>(trip, 'hope.list')
@@ -69,6 +70,7 @@ export function Hopes({ trip, edit, open = false }: { trip: Trip; edit: boolean;
     {LEVELS.map(([l]) => list.filter((h) => h.level === l).map((h) => <Row key={h.id} trip={trip} h={h} edit={edit} />))}
     <form class="wishbox" onSubmit={(e) => { e.preventDefault(); add() }}>
       <textarea aria-label="許願或參考" rows={2} maxLength={2000} value={v} placeholder="想看雪、貼連結、貼別人的行程" onInput={(e) => set(e.currentTarget.value)} />
+      {old && v && <small class="kept">上次打到一半，幫你留著</small>}
       {edit && <Levels value={level} set={setLevel} />}
       <div class="row"><Mic label="用說的許願" onText={(x) => set((v + x).slice(0, 2000))} /><label class="mic"><Icon n="shot" /><span class="sr">放截圖</span><input type="file" accept="image/*" disabled={busy} onChange={(e) => void image(e.currentTarget)} /></label><button class="primary" disabled={busy}><Icon n="plus" />放進清單</button></div>
     </form>

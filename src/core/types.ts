@@ -3,7 +3,10 @@ export type Role = 'planner' | 'companion' | 'viewer'
 export type Via = 'screen' | 'ai'
 export type Age = 'adult' | 'elder' | 'kid'
 export type Wish = 'food' | 'city' | 'culture' | 'nature' | 'sea' | 'snow' | 'park' | 'animal' | 'spa'
-export type CostKey = 'move' | 'stay' | 'food' | 'ticket' | 'other'
+/** 食衣住行，加上門票和其他 */
+export type CostKey = 'food' | 'wear' | 'stay' | 'move' | 'ticket' | 'other'
+/** 在意的事：符合就亮黃燈，每個人可以不一樣 */
+export type Care = 'money' | 'move' | 'family' | 'days' | 'safety' | 'visa' | 'long'
 export type CostStatus = 'estimate' | 'checked' | 'booked' | 'actual'
 export type DayKind = 'move' | 'main' | 'easy' | 'rest'
 export type StepStatus = 'todo' | 'done' | 'skipped' | 'recheck'
@@ -12,7 +15,7 @@ export type Costs = Partial<Record<CostKey, number>>
 
 /** 開車、找景點、跟著走 */
 export type Duty = 'drive' | 'scout' | 'follow'
-export interface Member { id: string; name: string; age: Age; needs: string[]; duties?: Duty[] }
+export interface Member { id: string; name: string; age: Age; needs: string[]; /** 先幫忙猜的需求，本人還沒說過 */ guessed?: string[]; duties?: Duty[] }
 export interface Stop { id: string; place: string; name: string; nights: number }
 export interface CostLine { range: Range; status: CostStatus; basis: string; source: string; checkedAt: string }
 export interface Decision {
@@ -35,10 +38,14 @@ export interface Item {
 }
 export interface Day { id: string; kind: DayKind; title: string; note: string; cost: Costs; items: Item[] }
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
-export interface Proposal { id: string; by: string; text: string; at: string; status: 'open' | 'accepted' | 'declined' }
+/** 一則討論：可以針對某一天、某件事或某個景點，大家投票、接著說。 */
+export interface Proposal {
+  id: string; by: string; text: string; at: string; status: 'open' | 'accepted' | 'declined'
+  on?: string; votes?: Record<string, boolean>; says?: { by: string; text: string; at: string }[]
+}
 export interface Change { path: (string | number)[]; before?: unknown; after?: unknown }
 export interface LogEntry {
-  id: string; at: string; by: string; role: Role; via: Via; action: string; summary: string; changes: Change[]; undoes?: string
+  id: string; at: string; by: string; /** 是哪一位；改名後還認得 */ who?: string; role: Role; via: Via; action: string; summary: string; changes: Change[]; undoes?: string
 }
 /** 家人看過的回覆。行程之後又改了，stale 會變成 true。 */
 export interface Reply { ok: boolean; at: string; stale: boolean }
@@ -57,13 +64,21 @@ export interface Trip {
   days: number
   /** 最想要的，最多三個；空的代表都可以 */
   wishes: Wish[]
+  /** 每個人在意的事；沒設定就用預設 */
+  cares: Record<string, Care[]>
+  /** 最多能飛幾小時；null 是都可以，0 是不想飛 */
+  maxHours: number | null
   start: string
+  /** 日期還沒定，大概想幾月去 */
+  month: number | null
   cap: number | null
   groups: string[]
   shortlist: string[]
   votes: Record<string, string>
   stops: Stop[]
   costs: Partial<Record<CostKey, CostLine>>
+  /** 小孩算大人的幾成；沒寫就用預設 */
+  kidShare: Partial<Record<CostKey, number>>
   ranges: { station: StationId; range: Range; at: string }[]
   steps: Record<StationId, Step>
   checks: Record<string, { by: string; at: string }>
@@ -73,6 +88,8 @@ export interface Trip {
   plan: Day[]
   deadlines: Deadline[]
   proposals: Proposal[]
+  /** 定案：之後只有開團的人能直接改，其他人用提議 */
+  settled: { by: string; at: string } | null
   /** 邀請過的旅伴，和他們的回覆 */
   invited: Record<string, string>
   replies: Record<string, Reply>

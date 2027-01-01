@@ -16,7 +16,7 @@ describe('模擬的 AI', () => {
     ['想泡温泉', [{ name: 'hope.add', input: { text: '泡温泉', level: 'want' } }]],
     ['第二天改轻松一点', [{ name: 'day.update', input: { id: base.plan[1]!.id, kind: 'easy' } }]],
   ])('聽得懂「%s」', async (text, calls) => expect((await say(text)).preview!.calls).toEqual(calls))
-  it.each([['現在狀況如何', '站'], ['还缺什么', '還缺：'], ['大概花多少錢', '花多少：'], ['還缺什麼、花多少、改過什麼', '改過什麼：'], ['整趟狀況一次看', '每天：'], ['第一天做什麼', '第 1 天'], ['第九十天', '還沒有'], ['去哪好', '三個'], ['哈囉', '還不會']])('回答「%s」，不改行程', async (text, has) => {
+  it.each([['現在狀況如何', '步'], ['还缺什么', '還缺：'], ['大概花多少錢', '花多少：'], ['還缺什麼、花多少、改過什麼', '改過什麼：'], ['整趟狀況一次看', '每天：'], ['第一天做什麼', '第 1 天'], ['第九十天', '還沒有'], ['去哪好', '三個'], ['哈囉', '還不會']])('回答「%s」，不改行程', async (text, has) => {
     const r = await say(text)
     expect(r.text).toContain(has); expect(r.preview).toBeUndefined()
   })
@@ -26,7 +26,11 @@ describe('模擬的 AI', () => {
     const t = confirm(base, p, { ...ctx(), via: 'ai' })
     expect(t.days).toBe(9); expect(t.log.at(-1)!.via).toBe('ai')
   })
-  it('家人說要改行程，變成提議', async () => expect((await say('改成九天', 'companion')).preview!.calls[0]).toEqual({ name: 'proposal.add', input: { text: '改成九天' } }))
+  it('家人也能直接改；定案後說的話變成提議', async () => {
+    const C = { ...ctx('companion'), actor: { id: base.members[1]!.id, name: '家人', role: 'companion' as const } }
+    expect((await talk(base, '改成九天', simulated, C)).preview!.calls[0]!.name).toBe('trip.setBasics')
+    expect((await talk({ ...base, settled: { by: '我', at: '' } }, '改成九天', simulated, C)).preview!.calls[0]).toEqual({ name: 'proposal.add', input: { text: '改成九天' } })
+  })
   it('AI 亂叫功能也做不到', async () => {
     const bad = (name: string): Brain => ({ simulated: true, reply: async () => ({ text: '', calls: [{ name, input: {} }] }) })
     for (const x of ['trip.export', 'trip.delete', 'constructor']) expect(await talk(base, 'x', bad(x), ctx())).toEqual({ text: '沒有這個功能。' })

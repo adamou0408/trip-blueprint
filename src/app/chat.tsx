@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { simulated, talk, type Turn } from '../core/chat'
 import type { Trip } from '../core/types'
 import { Icon } from './art'
+import { useDraft } from './draft'
 import { aiCtx, clock, confirmAi, toast } from './store'
 import { Mic } from './voice'
 
@@ -11,7 +12,7 @@ const talks = new Map<string, Line[]>()
 
 export function Chat({ trip }: { trip: Trip }) {
   const [lines, setLines] = useState<Line[]>(talks.get(trip.id) ?? [])
-  const [v, set] = useState('')
+  const [v, set] = useDraft(`${trip.id}/ai`)
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const put = (next: Line[]) => { const cut = next.slice(-30); talks.set(trip.id, cut); setLines(cut) }

@@ -35,11 +35,11 @@ describe('伺服器', () => {
     expect(a).toEqual(b); expect(b).toEqual(c); expect(a.status).toBe(404)
   })
   const guest = async () => { const member = (await trip()).members[1].id; const r = await call('POST', `/api/trips/${id}/invites`, { member }, auth()); expect(r.status).toBe(201); return { member, t: r.data.token as string } }
-  it('家人的連結：看得到、能回覆，做不到規劃者的事', async () => {
+  it('家人的連結：能一起編，定案、邀請和分享只有開團的人能做', async () => {
     const { member, t } = await guest()
     expect((await call('GET', `/api/trips/${id}`, undefined, auth(t))).data.me).toEqual({ id: member, role: 'companion' })
     expect((await act('trip.reply', { ok: true }, t)).data.trip.replies[member].ok).toBe(true)
-    expect((await act('trip.setBasics', { days: 2 }, t)).status).toBe(403)
+    expect((await act('trip.setBasics', { days: 2 }, t)).status).toBe(200); expect((await act('trip.settle', { done: true }, t)).status).toBe(403)
     expect((await act('hope.add', { text: '看海' }, t)).status).toBe(200)
     expect((await trip()).log.at(-1)).toMatchObject({ by: '大人 2', role: 'companion', via: 'screen' })
     expect((await call('POST', `/api/trips/${id}/invites`, { member }, auth(t))).status).toBe(403)
@@ -71,6 +71,13 @@ describe('伺服器', () => {
     expect(r.map((x) => x.status)).toEqual([200, 200, 200])
     expect((await trip()).hopes.map((h: any) => h.text).sort()).toEqual(['丙', '乙', '甲'].sort())
     expect((await trip()).version).toBe(4)
+  })
+  it('兩個人改同一處：後到的先看一眼；改不同處都留著', async () => {
+    const { t } = await guest(), last = async () => (await trip()).log.at(-1).id, v = await last(), n = (await trip()).version
+    const put = (wishes: string[], k: string, seen: string) => call('POST', `/api/trips/${id}/actions`, { name: 'trip.setBasics', input: { wishes }, seen }, auth(k))
+    expect((await put(['sea'], t, v)).status).toBe(200); const r = await put(["spa"], token, v)
+    expect(r.status).toBe(409); expect((await trip()).wishes).toEqual(['sea']); expect((await put(["spa"], token, await last())).status).toBe(200)
+    expect((await call('GET', `/api/trips/${id}?have=${n + 2}`, undefined, auth())).data).toMatchObject({ same: true })
   })
   it('失敗時什麼都沒改，錯誤代碼分清楚', async () => {
     const before = await trip()

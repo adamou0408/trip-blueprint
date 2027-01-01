@@ -48,12 +48,15 @@ try {
   const tab = (t) => page.locator('.tabs button', { hasText: t }).click()
   const phone = async (url) => { const k = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' }), p = await k.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', (e) => { console.error(e.message); bad = 1 }); await p.goto(url); return p }
   const link = async () => { const u = await page.getByLabel('連結', { exact: true }).inputValue(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/連結.png` }); await btn('關閉').click(); return u }
-  await tab('家人'); await btn('邀請').first().click(); const mine = await link()
+  await tab('大家'); await btn('邀請一起編').first().click(); const mine = await link()
   const fam = await phone(mine); await fam.getByText('想做什麼？').waitFor()
   if (fam.url().includes('#')) fail('連結裡的鑰匙留在網址列'); if (await fam.getByText('模擬），關掉').count() || await fam.locator('.tabs').count()) fail('家人看到規劃者的畫面')
   await fam.getByRole('textbox', { name: '許願' }).fill('想騎馬'); await fam.getByRole('button', { name: '許願', exact: true }).click()
   await until(async () => (await row()).hopes.some((h) => h.text === '想騎馬' && h.by === '大人 2'), '家人的願望沒有存到')
-  await page.reload(); await tab('家人'); if (SHOTS) { await fam.screenshot({ path: `${SHOTS}/家人真連結.png` }); await page.screenshot({ path: `${SHOTS}/家人頁.png` }) }
+  // 兩支手機一起編：家人改的，規劃者不用重新整理就看得到是誰改的
+  await fam.getByRole('button', { name: '一起編這趟' }).click(); await fam.getByLabel('旅行名稱').fill('全家出發'); await fam.getByLabel('旅行名稱').blur()
+  await page.waitForFunction(() => document.querySelector('.title')?.value === '全家出發' || document.querySelector('.top b')?.textContent === '全家出發', null, { timeout: 9000 })
+  await page.reload(); await tab('大家'); if (SHOTS) { await fam.screenshot({ path: `${SHOTS}/家人真連結.png` }); await page.screenshot({ path: `${SHOTS}/家人頁.png` }) }
   await btn('收回').click(); await until(async () => !Object.keys((await row()).invited).length, '沒有收回')
   const late = await phone(mine); await late.getByText('找不到這趟旅行').waitFor()
   // 分享：別人打開、複製成自己的；分享的人看得到次數

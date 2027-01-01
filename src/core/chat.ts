@@ -18,7 +18,7 @@ export async function talk(trip: Trip, text: string, brain: Brain, ctx: Ctx, at 
   try { return { text: r.text, preview: preview(trip, r.calls, ai) } } catch (e) {
     if (!(e instanceof ActionError)) throw e
     // 沒有修改權的人，改成給規劃者的提議
-    if (e.code === 'forbidden' && ctx.actor.role === 'companion') return { text: '這要規劃者決定，我幫你提議。', preview: preview(trip, [{ name: 'proposal.add', input: { text: text.slice(0, 300) } }], ai) }
+    if (e.code === 'forbidden' && ctx.actor.role === 'companion') return { text: '這個你不能直接改，我幫你提議。', preview: preview(trip, [{ name: 'proposal.add', input: { text: text.slice(0, 300) } }], ai) }
     return { text: `${e.message}。` }
   }
 }

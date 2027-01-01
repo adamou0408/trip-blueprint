@@ -1,5 +1,5 @@
 import { ids } from '../src/core/ids'
-import { ActionError, confirm, createTrip, execute, upgrade, type Call, type Actor, type Ctx } from '../src/core/actions'
+import { ActionError, clash, confirm, createTrip, execute, upgrade, type Call, type Actor, type Ctx } from '../src/core/actions'
 import type { LogEntry, Role, Trip } from '../src/core/types'
 
 /** 存檔只用到這幾個方法，實作在 pg.ts。 */
@@ -72,7 +72,7 @@ async function save(env: Env, was: Trip, next: Trip, also: Stmt[] = []): Promise
 const busy = () => new ActionError('stale', '大家同時在改，請再試一次')
 /** 執行一個功能。別人剛好同時改，就用最新的行程再試。 */
 async function act(req: Request, env: Env, id: string, ai: boolean) {
-  const { name, input, seed, calls, version } = await body(req)
+  const { name, input, seed, seen, calls, version } = await body(req)
   if (seed !== undefined && !(typeof seed === 'string' && /^[a-z0-9]{12,20}$/.test(seed))) throw new Http(400, 'invalid', '內容格式不對')
   if (ai && !(Number.isInteger(version) && Array.isArray(calls) && calls.length > 0 && calls.length <= 20 && calls.every((c) => typeof c?.name === 'string'))) throw new Http(400, 'invalid', '內容格式不對')
   if (!ai && typeof name !== 'string') throw new Http(400, 'invalid', '沒有說要做什麼')
@@ -80,6 +80,9 @@ async function act(req: Request, env: Env, id: string, ai: boolean) {
     const { actor, trip } = await enter(req, env, id)
     if (seed && trip.log.some((l) => l.id.startsWith(`${seed}-`))) return json({ result: null, version: trip.version, trip })
     const c = ctx(actor, seed as string | undefined)
+    // 一起編：別人剛改過同一欄，先請人看過，不直接蓋掉
+    const other = !ai && typeof seen === 'string' ? clash(trip, name as string, input, seen, actor.id) : null
+    if (other) throw new ActionError('stale', `${other}剛改過這裡，看一下再改`)
     // AI 的提案由人確認過才會送到這裡；行程在那之後變了，就要重看
     const r = ai ? { trip: confirm(trip, { calls: calls as Call[], version: version as number, summaries: [], changes: [] }, { ...c, via: 'ai' }), result: null } : execute(trip, name as string, input, c)
     if (r.trip.version === trip.version) return json({ result: r.result, version: trip.version })
@@ -140,7 +143,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (s?.[2] === 'invites' && req.method === 'POST') return await invite(req, env, s[1]!)
     if (s?.[2] === 'shares' && ['GET', 'POST', 'DELETE'].includes(req.method)) return await shares(req, env, s[1]!)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
-    if (m && !m[2] && req.method === 'GET') { const { trip, actor } = await enter(req, env, m[1]!); return json({ trip, me: { id: actor.id, role: actor.role } }) }
+    if (m && !m[2] && req.method === 'GET') { const { trip, actor } = await enter(req, env, m[1]!); if (new URL(req.url).searchParams.get('have') === String(trip.version)) return json({ same: true }); return json({ trip, me: { id: actor.id, role: actor.role } }) }
     if (m && !m[2] && req.method === 'DELETE') return await remove(req, env, m[1]!)
     if (m?.[2] && req.method === 'POST') return await act(req, env, m[1]!, m[2] === '/confirm')
     throw new Http(404, 'not_found', '沒有這個功能')

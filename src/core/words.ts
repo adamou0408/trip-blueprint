@@ -10,3 +10,6 @@ export const SIMULATED: { what: string; now: string; real: string; /** 存到伺
   { what: '各國資料、節慶日期', now: '2027-01-01 的草稿', real: '定期重查' },
 ]
 export const WISH_WORD = { food: '美食小吃', city: '城市逛街', culture: '古蹟老街', nature: '山和湖', sea: '海邊', snow: '看雪滑雪', park: '遊樂園', animal: '看動物', spa: '溫泉放鬆' } as const
+export const COST_NAME = { food: '吃飯', wear: '衣物', stay: '住宿', move: '交通', ticket: '門票', other: '其他' } as const
+/** 食衣住行，一個字就認得 */
+export const COST_CHAR = { food: '食', wear: '衣', stay: '住', move: '行', ticket: '玩', other: '雜' } as const

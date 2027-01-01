@@ -4,6 +4,7 @@ import type { Place } from '../core/places'
 
 // 圖示與風景都是自己畫的，沒有外部圖片。
 const I: Record<string, string> = {
+  walk: 'M13 5.500a2 2 0 100-4 2 2 0 000 4zM13 8l-3 5 4 3 1 6M10 13l-3 9M13 8l4 4h3M13 8l-5 2-1 3', nap: 'M12 20a8 8 0 01-3-15.500A8 8 0 0019.500 15 8 8 0 0112 20zM15 4h5l-5 6h5', sick: 'M12 21a9 9 0 100-18 9 9 0 000 18zM7.500 9l2 1-2 1M16.500 9l-2 1 2 1M8 16c1.300-1.500 2.700-1.500 4 0s2.700 1.500 4 0', leafy: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8', nut: 'M12 3l9 9-9 9-9-9zM12 8v5M12 16h.01', pram: 'M4 11h15a7.500 7.500 0 00-7.500-7.500V11M4 11c0 4 3 6 7.500 6s7.500-2 7.500-6M8 21a1.500 1.500 0 100-3 1.500 1.500 0 000 3zM15 21a1.500 1.500 0 100-3 1.500 1.500 0 000 3zM4 11L2 7', pill: 'M9 20a5 5 0 01-5-5c0-1.500.5-2.600 1.500-3.500l6-6a5 5 0 017 7l-6 6C11.600 19.500 10.400 20 9 20zM8.500 8.500l7 7',
   pick: 'M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
   needs: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 11a3 3 0 100-6M17.500 14.500c2.300.6 3.700 2.400 4 5.500',
   route: 'M6 19.500a2 2 0 100-4 2 2 0 000 4zM18 8.500a2 2 0 100-4 2 2 0 000 4zM8 17.500h7a3.500 3.500 0 000-7H9a3.500 3.500 0 010-4h7',
@@ -35,14 +36,17 @@ const SKY: Record<Place['scene'], [string, string, string, string]> = {
   sea: ['#bfe6ea', '#f9dca0', '#2b8f9c', '#f3e0b5'], city: ['#cfd9f0', '#f7c9a8', '#52688f', '#33476b'], temple: ['#f8d9cf', '#fbeed6', '#c94f3c', '#6d8f6a'],
   canal: ['#f6d8b0', '#fbeed6', '#c8794a', '#3f8f9b'], peak: ['#c6e0f2', '#eef6f4', '#7b93a8', '#5a9467'], palm: ['#ffdca6', '#fff0d2', '#2f9480', '#37a3ae'],
 }
-const LOOK: Record<Look, [string, string]> = { sakura: ['#fbd5dc', '#fdeee0'], maple: ['#f6c79a', '#fdeccb'], lantern: ['#1d2b57', '#6a4a7c'], firework: ['#131f45', '#31457e'], snow: ['#22406b', '#8fb3d4'] }
+const LOOK: Record<Look, [string, string]> = { sakura: ['#fbd5dc', '#fdeee0'], maple: ['#f6c79a', '#fdeccb'], lantern: ['#1d2b57', '#6a4a7c'], firework: ['#131f45', '#31457e'], snow: ['#22406b', '#8fb3d4'], gold: ['#9cc4de', '#f6e3b0'], water: ['#8fd0ea', '#e3f5f7'], balloon: ['#8ec3e6', '#fbe0c0'], confetti: ['#5a3b78', '#e79a7c'] }
 const P7 = [[30, 30], [78, 58], [122, 22], [168, 66], [214, 30], [258, 70], [300, 40]] as const
 /** 節慶只換天色和點綴，地方還是看得出來。 */
 function Festive({ look }: { look: Look }) {
-  if (look === 'sakura' || look === 'maple') {
-    const [x, y] = look === 'sakura' ? ['#f29bb2', '#f9c3cf'] : ['#d9542f', '#f0903a']
+  if (look === 'sakura' || look === 'maple' || look === 'gold') {
+    const [x, y] = look === 'sakura' ? ['#f29bb2', '#f9c3cf'] : look === 'gold' ? ['#d99a1c', '#f0c142'] : ['#d9542f', '#f0903a']
     return <g><path d="M22 150V70M298 150V78" stroke="#6b4a3c" stroke-width="8" />{[[4, 58, 26], [34, 44, 28], [56, 66, 20], [270, 70, 22], [296, 52, 30], [318, 70, 24]].map(([cx, cy, r], i) => <circle key={i} cx={cx} cy={cy} r={r} fill={i % 2 ? y : x} />)}{P7.map(([cx, cy], i) => <ellipse key={i} cx={cx} cy={cy + 40} rx="5" ry="3" transform={`rotate(${i * 40} ${cx} ${cy + 40})`} fill={i % 2 ? x : y} />)}</g>
   }
+  if (look === 'water') return <g fill="#2f86c9">{P7.map(([x, y], i) => <path key={i} d={`M${x} ${y}q-11 16 0 22 11-6 0-22z`} transform={`rotate(${i % 2 ? 24 : -18} ${x} ${y})`} opacity=".85" />)}<path d="M24 120q40-64 92-58" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 13" /></g>
+  if (look === 'balloon') return <g>{([[60, 44, 26, '#d9542f', '#f6c35b'], [158, 32, 20, '#3a76b8', '#fff'], [262, 50, 30, '#4c9a5f', '#f6c35b']] as const).map(([x, y, r, a, b]) => <g key={x}><path d={`M${x - r} ${y}a${r} ${r} 0 012 ${0}a${r} ${r} 0 0${1} ${r * 2 - 4} 0q-2 ${r * 0.9}-${r * 0.72} ${r * 1.35}h-${r * 0.5}q-${r * 0.7}-${r * 0.5}-${r * 0.76}-${r * 1.35}z`} fill={a} /><ellipse cx={x} cy={y} rx={r * 0.34} ry={r * 0.95} fill={b} opacity=".85" /><path d={`M${x - 5} ${y + r * 1.55}h10v8h-10z`} fill="#6b4a3c" /></g>)}</g>
+  if (look === 'confetti') return <g>{[...P7, ...P7.map(([x, y]) => [x - 16, y + 34] as const), ...P7.map(([x, y]) => [x + 22, y + 10] as const)].map(([x, y], i) => <rect key={i} x={x} y={y} width="9" height="5" rx="1" fill={['#ffd166', '#ff8fa3', '#9be7ff', '#fff'][i % 4]} transform={`rotate(${i * 37} ${x} ${y})`} />)}</g>
   if (look === 'lantern') return <g>{P7.map(([x, y], i) => <g key={i}><circle cx={x} cy={y} r="17" fill="#ffb648" opacity=".25" /><path d={`M${x - 8} ${y - 9}h16l-2 18h-12z`} fill="#ffc861" /><path d={`M${x - 4} ${y + 9}h8`} stroke="#e2583e" stroke-width="3" /></g>)}</g>
   if (look === 'firework') return <g fill="none" stroke-width="3" stroke-linecap="round">{([[70, 42, '#ffd166'], [170, 30, '#ff8fa3'], [258, 48, '#9be7ff']] as const).map(([x, y, k]) => <g key={x} stroke={k}>{[...Array(10)].map((_, i) => { const q = (i * Math.PI) / 5; return <path key={i} d={`M${x + 9 * Math.cos(q)} ${y + 9 * Math.sin(q)}L${x + 25 * Math.cos(q)} ${y + 25 * Math.sin(q)}`} /> })}</g>)}</g>
   return <g fill="#fff">{[...P7, ...P7.map(([x, y]) => [x + 20, y + 50] as const)].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 3 ? 3 : 4.5} />)}</g>
