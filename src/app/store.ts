@@ -186,6 +186,8 @@ cloud.start({
     set({ trips: state.trips.map((x) => (x.id === t.id ? t : x)) })
     if (news && t.id === state.current) toast(`${news.by}：${news.summary}`)
   },
+  add(server) { if (!state.trips.some((x) => x.id === server.id)) set({ trips: [...state.trips, upgrade(server)] }) },
+  gone(ids) { set({ trips: state.trips.filter((t) => !ids.includes(t.id)), ...(ids.includes(state.current ?? '') ? { current: null } : {}) }); toast(`${ids.length} 趟在別的地方刪掉或收回了`) },
 })
 function actorOf(t: Trip) { const as = cloud.who(t.id), m = as ? t.members.find((x) => x.id === as) : t.members[0]; return { actor: { id: m?.id ?? 'me', name: m?.name ?? '我', role: (as ? 'companion' : 'planner') as Role } } }
 
@@ -199,7 +201,12 @@ export async function inviteLink(t: Trip, member: string) {
 }
 export async function shareLink(t: Trip, cost: boolean) { try { set({ link: { url: await cloud.share(t.id, cost), text: `「${t.name}」的行程給你參考` } }) } catch (e) { sorry(e) } }
 /** 給 AI 的鑰匙：做一把新的（舊的同時失效），或收回。失敗是 null。 */
-export async function aiKey(t: Trip, on: boolean): Promise<string | null> { try { return await cloud.aiKey(t.id, on) } catch (e) { sorry(e); return null } }
+export async function aiKey(on: boolean): Promise<string | null> { try { return await cloud.aiKey(on) } catch (e) { sorry(e); return null } }
+/** 讓自己的另一台加進來的號碼；失敗是 null。 */
+export async function pairCode(): Promise<string | null> { try { return await cloud.pairCode() } catch (e) { sorry(e); return null } }
+export async function claim(code: string): Promise<boolean> { try { await cloud.claim(code); toast('接好了，兩台看到同一批'); return true } catch (e) { sorry(e); return false } }
+export async function kickOthers() { try { await cloud.kickOthers(); toast('其他裝置和 Claude 都登出了') } catch (e) { sorry(e) } }
+export const isMe = cloud.isMe
 /** 從別人傳來的連結打開。 */
 async function arrive() {
   const m = location.hash.match(/^#(?:join=([\w-]{1,64})\.([\w-]{20,100})|trip=([\w-]{20,100}))$/)
@@ -216,5 +223,6 @@ void arrive()
 addEventListener('hashchange', () => void arrive())
 // 別人改了，這裡也要看得到；正在打字時先不動
 const fresh = () => { if (state.current && !document.querySelector('dialog[open]') && document.visibilityState === 'visible' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) cloud.pull(state.current) }
-document.addEventListener('visibilitychange', fresh)
+document.addEventListener('visibilitychange', () => { fresh(); if (document.visibilityState === 'visible') void cloud.sync() })
+setInterval(() => { if (!state.current && document.visibilityState === 'visible') void cloud.sync() }, 15_000)
 setInterval(fresh, 5_000)

@@ -1,4 +1,5 @@
 import { serve } from './mcp'
+import { mine, people, personOf, tripsOf } from './people'
 import { ids } from '../src/core/ids'
 import { ActionError, clash, confirm, createTrip, execute, upgrade, type Actor, type Ctx } from '../src/core/actions'
 import type { Call, LogEntry, Role, Trip, Via } from '../src/core/types'
@@ -10,25 +11,28 @@ export interface Env { DB: Db; TEST_CODE?: string }
 
 export const MAX_BODY = 64 * 1024
 const STATUS = { unknown: 404, forbidden: 403, invalid: 400, confirm: 409, stale: 409, blocked: 422 } as const
-class Http extends Error { constructor(public status: number, public code: string, message: string) { super(message) } }
+export class Http extends Error { constructor(public status: number, public code: string, message: string) { super(message) } }
 
-const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } })
-const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
+export const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } })
+export const sha = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('')
 /** seed 由手機產生：兩邊算出同樣的編號；網路斷掉重送，也認得出是同一個修改。 */
 const ctx = (actor: Actor, seed = `s${crypto.randomUUID().slice(0, 13)}`): Ctx => ({ actor, via: 'screen', now: () => new Date().toISOString(), newId: ids(seed) })
 
-async function body(req: Request): Promise<Record<string, unknown>> {
+export async function body(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text()
   if (text.length > MAX_BODY) throw new Http(413, 'too_large', '內容太大')
   try { const v = JSON.parse(text || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) return v } catch { /* 下面回報 */ }
   throw new Http(400, 'invalid', '內容格式不對')
 }
-const bearer = (req: Request) => req.headers.get('authorization')?.match(/^Bearer ([\w-]{20,100})$/)?.[1]
-const newToken = () => `${crypto.randomUUID()}${crypto.randomUUID()}`
+export const bearer = (req: Request) => req.headers.get('authorization')?.match(/^Bearer ([\w-]{20,100})$/)?.[1]
+export const newToken = () => `${crypto.randomUUID()}${crypto.randomUUID()}`
 /** 沒有鑰匙、鑰匙不對、行程不存在，都回一樣的答案。 */
-async function enter(req: Request, env: Env, id: string, via: Via = 'screen'): Promise<{ actor: Actor; trip: Trip }> {
-  const token = bearer(req)
-  const a = token && await env.DB.prepare('SELECT actor_id, name, role, created_at FROM access WHERE token_hash = ? AND trip_id = ? AND via = ?').bind(await sha(token), id, via).first<{ actor_id: string; name: string; role: Role; created_at: string }>()
+export async function enter(req: Request, env: Env, id: string, via: Via = 'screen'): Promise<{ actor: Actor; trip: Trip; since: string }> {
+  const token = bearer(req), hash = token && await sha(token)
+  interface Seat { actor_id: string; name: string; role: Role; created_at: string }
+  // 先認這一趟自己的鑰匙，再認這個人的裝置或 AI
+  const a = hash && (await env.DB.prepare('SELECT actor_id, name, role, created_at FROM access WHERE token_hash = ? AND trip_id = ? AND via = ?').bind(hash, id, via).first<Seat>()
+    ?? await env.DB.prepare("SELECT t.actor_id, '' AS name, t.role, t.created_at FROM people_keys k JOIN people_trips t ON t.person_id = k.person_id WHERE k.token_hash = ? AND t.trip_id = ? AND k.kind = ?").bind(hash, id, via === 'ai' ? 'ai' : 'device').first<Seat>())
   const row = a && await env.DB.prepare('SELECT data, version FROM trips WHERE id = ?').bind(id).first<{ data: string; version: number }>()
   if (!a || !row) throw new Http(404, 'not_found', '找不到這趟旅行')
   const data = upgrade(JSON.parse(row.data))
@@ -36,7 +40,7 @@ async function enter(req: Request, env: Env, id: string, via: Via = 'screen'): P
   const since = data.invited[a.actor_id], who = data.members.find((m) => m.id === a.actor_id)
   if (a.role !== 'planner' && !(who && since && a.created_at >= since)) throw new Http(404, 'not_found', '找不到這趟旅行')
   const log = await env.DB.prepare('SELECT entry FROM trip_log WHERE trip_id = ? AND version <= ? ORDER BY version').bind(id, row.version).all<{ entry: string }>()
-  return { actor: { id: a.actor_id, name: who?.name ?? a.name, role: a.role }, trip: { ...data, version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) } }
+  return { since: a.created_at, actor: { id: a.actor_id, name: who?.name ?? (a.name || '規劃者'), role: a.role }, trip: { ...data, version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) } }
 }
 const bare = ({ log: _l, version: _v, ...t }: Trip) => JSON.stringify(t)
 
@@ -120,15 +124,25 @@ async function mcp(req: Request, env: Env) {
   if (req.headers.has('origin')) throw new Http(403, 'forbidden', '只給 AI 程式使用')
   const token = bearer(req)
   const row = token && await env.DB.prepare("SELECT trip_id FROM access WHERE token_hash = ? AND via = 'ai'").bind(await sha(token)).first<{ trip_id: string }>()
-  if (!row) return new Response(JSON.stringify({ error: 'unauthorized', message: '鑰匙不對或已經收回' }), { status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer', 'cache-control': 'no-store' } })
-  return serve(req, async (name, input) => {
+  const me = row ? null : await personOf(env, token, 'ai')
+  if (!row && !me) return new Response(JSON.stringify({ error: 'unauthorized', message: '鑰匙不對或已經收回' }), { status: 401, headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer', 'cache-control': 'no-store' } })
+  /** 沒說哪一趟：只有一趟就用那一趟，好幾趟就要說清楚，不猜 */
+  const which = async (trip?: string) => {
+    if (row) return row.trip_id
+    if (trip) return trip
+    const all = await tripsOf(env, me!)
+    if (all.length !== 1) throw new ActionError('invalid', all.length ? '有好幾趟旅行，先用 list_trips 看，再用 trip 指定一趟' : '還沒有旅行，請先在旅行藍圖開一趟')
+    return all[0]!.id
+  }
+  return serve(req, async (name, input, tripId) => {
+    const id = await which(tripId)
     for (let tries = 0; ; tries++) {
-      const { actor, trip } = await enter(req, env, row.trip_id, 'ai')
+      const { actor, trip } = await enter(req, env, id, 'ai')
       const r = execute(trip, name, input, { ...ctx(actor), via: 'ai' })
       if (r.trip.version === trip.version || await save(env, trip, r.trip)) return r.result
       if (tries >= 3) throw busy()
     }
-  })
+  }, me ? async () => (await tripsOf(env, me)).map(({ actor: _a, ...t }) => t) : undefined)
 }
 /** 分享：做連結、看被複製幾次、全部收回。權限和內容都由「做出分享版」決定。 */
 async function shares(req: Request, env: Env, id: string) {
@@ -156,7 +170,7 @@ async function shared(req: Request, env: Env) {
 /** 整趟刪掉，紀錄、鑰匙和分享一起刪。只有規劃者能做，AI 沒有這個入口。 */
 async function remove(req: Request, env: Env, id: string) {
   if ((await enter(req, env, id)).actor.role !== 'planner') throw new ActionError('forbidden', '你沒有這個權限')
-  await env.DB.batch(['DELETE FROM trip_log WHERE trip_id = ?', 'DELETE FROM access WHERE trip_id = ?', 'DELETE FROM shares WHERE trip_id = ?', 'DELETE FROM trips WHERE id = ?'].map((q) => env.DB.prepare(q).bind(id)))
+  await env.DB.batch(['DELETE FROM trip_log WHERE trip_id = ?', 'DELETE FROM access WHERE trip_id = ?', 'DELETE FROM people_trips WHERE trip_id = ?', 'DELETE FROM shares WHERE trip_id = ?', 'DELETE FROM trips WHERE id = ?'].map((q) => env.DB.prepare(q).bind(id)))
   return json({ ok: true })
 }
 
@@ -166,10 +180,12 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (path === '/api/health' && req.method === 'GET') return json({ ok: true, open: !!env.TEST_CODE })
     if (path === '/api/trips' && req.method === 'POST') return await create(req, env)
     if (path === '/api/shared' && (req.method === 'GET' || req.method === 'POST')) return await shared(req, env)
-    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key)$/)
+    const s = path.match(/^\/api\/trips\/([\w-]{1,64})\/(invites|shares|ai-key|mine)$/)
     if (s?.[2] === 'invites' && req.method === 'POST') return await invite(req, env, s[1]!)
     if (s?.[2] === 'shares' && ['GET', 'POST', 'DELETE'].includes(req.method)) return await shares(req, env, s[1]!)
     if (s?.[2] === 'ai-key' && ['POST', 'DELETE'].includes(req.method)) return await aiKey(req, env, s[1]!)
+    if (s?.[2] === 'mine' && ['POST', 'DELETE'].includes(req.method)) return await mine(req, env, s[1]!)
+    if (path.startsWith('/api/me/')) return await people(req, env, path.slice(8))
     if (path === '/api/mcp') return await mcp(req, env)
     const m = path.match(/^\/api\/trips\/([\w-]{1,64})(\/actions|\/confirm)?$/)
     if (m && !m[2] && req.method === 'GET') { const { trip, actor } = await enter(req, env, m[1]!); if (new URL(req.url).searchParams.get('have') === String(trip.version)) return json({ same: true }); return json({ trip, me: { id: actor.id, role: actor.role } }) }
