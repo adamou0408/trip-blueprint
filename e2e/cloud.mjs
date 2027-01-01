@@ -20,7 +20,7 @@ const web = createServer(async (q, s) => {
   const b = []; for await (const c of q) b.push(c)
   const r = await handle(new Request(`http://x${q.url}`, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }), env)
   s.writeHead(r.status, Object.fromEntries(r.headers)); s.end(await r.text())
-}).listen(4182)
+}).listen(+(process.env.E2E_PORT ?? 4182))
 const browser = await chromium.launch()
 const fail = (m) => { throw new Error(m) }
 const row = async () => { const [r] = await m.sql('SELECT data, version FROM trips'); return r && { ...JSON.parse(r.data), version: r.version } }
@@ -33,7 +33,7 @@ try {
   page.on('pageerror', (e) => { console.error(e.message); bad = 1 })
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const wish = async (t) => { await page.getByLabel('許願或參考').fill(t); await btn('放進清單').click() }
-  await page.goto('http://localhost:4182/')
+  await page.goto(`http://localhost:${process.env.E2E_PORT ?? 4182}/`)
   await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
   await page.getByText('測試中，還沒開放').waitFor(); if (await row()) fail('通行碼錯了還能建立')
   await page.getByLabel('測試通行碼').fill('測試'); await btn('開始一趟旅行').click()
@@ -83,11 +83,13 @@ try {
   await tab('規劃')
   // 電腦輸入手機給的號碼，看到同一批；那邊改的這邊看得到；登出別台後就進不去
   await btn('返回').click(); await page.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await btn('這台有旅行，給我號碼').click(); const code = await page.getByLabel('號碼', { exact: true }).innerText(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/號碼.png` })
-  const pc = await phone('http://localhost:4182/'); await pc.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await pc.getByLabel('另一台的號碼').fill(code); await pc.getByRole('button', { name: '接上另一台' }).click()
+  const pc = await phone(`http://localhost:${process.env.E2E_PORT ?? 4182}/`); await pc.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await pc.getByLabel('另一台的號碼').fill(code); await pc.getByRole('button', { name: '接上另一台' }).click()
   await pc.locator('.tile button').first().click(); await pc.getByLabel('旅行名稱').fill('電腦上改的'); await pc.getByLabel('旅行名稱').blur(); await until(async () => (await row()).name === '電腦上改的', '電腦改的沒有存到')
   await pc.locator('.fold > summary', { hasText: '接上我電腦的 Claude' }).click(); await pc.getByRole('button', { name: '做一把鑰匙' }).click(); await pc.getByLabel('連接指令').waitFor(); if (SHOTS) await pc.screenshot({ path: `${SHOTS}/電腦.png` })
   await page.reload(); await page.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await btn('手機掉了，登出其他裝置').click(); await btn('真的登出其他裝置和 Claude').click(); await page.getByText('都登出了').waitFor()
   await pc.reload(); await pc.getByText('這台已經登出').waitFor(); await page.locator('.tile button').first().click()
+  // 先等這台追上電腦改的，不然晚到的回應會蓋掉下面故意改舊的版本
+  await page.waitForFunction(() => document.querySelector('.title')?.value === '電腦上改的')
   // 別處改過，重新打開會更新
   const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
   await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
