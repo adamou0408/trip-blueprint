@@ -1,0 +1,51 @@
+// 接上伺服器走一段：存得住、斷網補送、另一台手機改過會更新、刪得掉。
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { extname } from 'node:path'
+import { createServer as vite } from 'vite'
+const { chromium } = createRequire(import.meta.url)('playwright')
+const v = await vite({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' })
+const [{ handle }, { memory }] = [await v.ssrLoadModule('/server/index.ts'), await v.ssrLoadModule('/test/db.ts')]
+const m = await memory()
+const env = { DB: m.db, TEST_CODE: '測試' }
+const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const web = createServer(async (q, s) => {
+  if (!q.url.startsWith('/api/')) { const f = q.url === '/' ? '/index.html' : q.url; try { s.setHeader('content-type', TYPE[extname(f)] ?? 'text/plain'); return s.end(readFileSync(`dist${f}`)) } catch { s.statusCode = 404; return s.end() } }
+  const b = []; for await (const c of q) b.push(c)
+  const r = await handle(new Request(`http://x${q.url}`, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }), env)
+  s.writeHead(r.status, Object.fromEntries(r.headers)); s.end(await r.text())
+}).listen(4182)
+const browser = await chromium.launch()
+const fail = (m) => { throw new Error(m) }
+const row = async () => { const [r] = await m.sql('SELECT data, version FROM trips'); return r && { ...JSON.parse(r.data), version: r.version } }
+const until = async (f, m) => { for (let i = 0; i < 80; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 50)) } fail(m) }
+let bad = 0
+try {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' })
+  const page = await c.newPage(); page.setDefaultTimeout(5000)
+  page.on('pageerror', (e) => { console.error(e.message); bad = 1 })
+  const btn = (name) => page.getByRole('button', { name, exact: true })
+  const wish = async (t) => { await page.getByLabel('許願或參考').fill(t); await btn('放進清單').click() }
+  await page.goto('http://localhost:4182/')
+  await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
+  await page.getByText('測試中，還沒開放').waitFor(); if (await row()) fail('通行碼錯了還能建立')
+  await page.getByLabel('測試通行碼').fill('測試'); await btn('開始一趟旅行').click()
+  await wish('看海'); await wish('看山')
+  await until(async () => (await row())?.hopes.length === 2, '沒有存到伺服器')
+  // 剛加的東西馬上再改，編號要對得上
+  await wish('吃冰'); await page.locator('.hope summary', { hasText: '吃冰' }).click(); await page.locator('.hope[open]').getByRole('button', { name: '一定要' }).click()
+  await until(async () => (await row()).hopes.find((h) => h.text === '吃冰')?.level === 'must', '連續修改沒有對上')
+  await page.getByLabel('跟 AI 說').fill('改成七天'); await btn('送出').click(); await btn('對，放進去').click()
+  await until(async () => (await row()).days === 7, 'AI 的提案沒有存到伺服器')
+  // 斷網照樣能改，連上後補送，只送一次
+  await c.setOffline(true); await wish('看雪'); await page.getByText('個修改還沒傳上去').waitFor()
+  await c.setOffline(false); await until(async () => (await row()).hopes.length === 4, '連上後沒有補送')
+  await page.getByText('個修改還沒傳上去').waitFor({ state: 'detached' })
+  // 別處改過，重新打開會更新
+  const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
+  await page.reload(); await page.waitForFunction(() => document.querySelector('.title')?.value === '別處改的名字')
+  await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
+  console.log('伺服器版：存檔、斷網補送、更新、刪除都通過')
+} catch (e) { console.error(String(e).slice(0, 900)); bad = 1 } finally { await browser.close(); web.close(); await v.close() }
+process.exit(bad)

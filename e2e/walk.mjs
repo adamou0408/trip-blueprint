@@ -26,6 +26,11 @@ try {
     await page.goto('http://localhost:4179/')
     await shot('0首頁')
     await tap(btn('開始一趟旅行'))
+    // 台灣那趟用 AI 開場，日本那趟全部用點的；兩種都要走得完
+    if (place === '台灣') {
+      await page.getByLabel('跟 AI 說').fill('三天，兩個大人、一個長輩、一個小孩'); await tap(btn('送出')); await tap(btn('對，放進去')); await page.getByText('已放進行程').waitFor()
+      await page.getByLabel('跟 AI 說').fill('現在狀況如何'); await tap(btn('送出')); await page.getByText('下一步是「挑國家」').waitFor(); await shot('0對話')
+    }
     // 許願：用說的、貼連結、放截圖
     const box = page.getByLabel('許願或參考')
     await tap(btn('用說的許願')); await tap(btn('用說的許願'))
@@ -35,8 +40,7 @@ try {
     await page.locator('.wishbox input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await page.screenshot() })
     await tap(page.locator('.hope summary', { hasText: '截圖' })); await page.locator('.hope img').first().waitFor(); await noOverflow('許願'); await shot('0許願')
     await tap(page.locator('.big'))
-    await tap(btn('長輩多一位')); await tap(btn('小孩多一位'))
-    await page.getByLabel('幾天').fill(String(days)); taps++
+    if (place === '日本') { await tap(btn('長輩多一位')); await tap(btn('小孩多一位')); await page.getByLabel('幾天').fill(String(days)); taps++ }
     await tap(btn(place === '台灣' ? '海邊' : '城市美食'))
     if (!(await btn(`留下${place}`).count())) await tap(btn(/看全部/, false))
     await tap(btn(`留下${place}`))
