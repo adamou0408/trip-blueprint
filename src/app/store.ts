@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { ActionError, confirm, createTrip, draftEffect, execute, oldWish, seenOf, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
 import { fillDrafts } from '../core/helper'
+import { sortDrafts } from '../core/sort'
 import { type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
@@ -93,6 +94,8 @@ export function confirmAi(p: Preview): boolean {
 }
 /** 模擬的 AI 把缺的格子先填成草稿；真的 AI 從伺服器的 MCP 進來，走同一個功能。 */
 export const askAi = (t: Trip) => act('draft.submit', { drafts: fillDrafts(t) })
+/** 丟進來的東西整理成草稿。回傳整理出幾份；真的 AI 一樣從 MCP 交進來。 */
+export const sortAi = (): number => { const drafts = sortDrafts(cur()); return drafts.length && act('draft.submit', { drafts }) ? drafts.length : 0 }
 export const effect = (t: Trip, d: Draft, n: number) => draftEffect(t, d, n, ctx())
 export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(t, name, input, ctx()).result as T
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
