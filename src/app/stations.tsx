@@ -3,11 +3,11 @@ import { AGE_NAME, COST_NAME } from '../core/actions'
 import { countAges, type Candidate } from '../core/estimate'
 import { PLACES, placeOf, type Place } from '../core/places'
 import type { budget } from '../core/status'
-import { checksFor, prepChecks, templateOf } from '../core/template'
-import type { Age, CostKey, Day, DayKind, Item, Trip, Wish } from '../core/types'
+import { checksFor, OPEN_STATIONS, prepChecks, templateOf } from '../core/template'
+import type { Age, CostKey, Day, DayKind, Item, StationId, Trip, Wish } from '../core/types'
 import { Icon, Scene } from './art'
 import { act, query, toast } from './store'
-import { AddLine, Bar, Card, Checks, COST_COLOR, mapsLink, span, Stepper, wan } from './ui'
+import { AddLine, Bar, Card, Checks, COST_COLOR, Fold, guess, mapsLink, span, Stepper, wan } from './ui'
 
 type P = { trip: Trip; edit: boolean }
 const WISH: [Wish, string, Place['scene']][] = [['city', '城市美食', 'city'], ['nature', '山和湖', 'peak'], ['sea', '海邊', 'sea']]
@@ -206,7 +206,6 @@ function DayView({ trip, day, n, edit, go }: P & { day: Day; n: number; go: (n: 
       <div class="tools"><button disabled={n === 0} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n - 1]!.id })) go(n - 1) }}><Icon n="back" />往前</button><button disabled={n === trip.plan.length - 1} onClick={() => { if (act('day.swap', { a: day.id, b: trip.plan[n + 1]!.id })) go(n + 1) }}>往後<Icon n="next" /></button><button onClick={() => act('day.remove', { id: day.id })}><Icon n="trash" />拿掉這天</button></div></>}
   </Card>
 }
-const guess = (t: string) => (/餐|吃|市場|夜市/.test(t) ? 'food' : /火車|飛|搭|開車|機場|公車|車站|回家|出發/.test(t) ? 'move' : /入住|退房|旅館|民宿/.test(t) ? 'stay' : /休息|午睡/.test(t) ? 'rest' : /明天|家長會/.test(t) ? 'chat' : 'main')
 function ItemView({ item: i, edit, where }: { item: Item; edit: boolean; where: string }) {
   const money = Object.values(i.cost).reduce((a, b) => a + (b ?? 0), 0)
   const icon = guess(i.title)
@@ -223,10 +222,23 @@ function ItemView({ item: i, edit, where }: { item: Item; edit: boolean; where: 
   </li>
 }
 
+/** 漏了就走不成的事集中在這裡；每天的準備收起來，只當提醒。 */
 export function Ready({ trip }: P) {
   const prep = prepChecks(trip)
   const days = trip.plan.map((d, n) => ({ d, n, list: prep.filter((p) => p.day === n) })).filter((x) => x.list.length)
-  const first = days.find((x) => x.list.some((c) => !trip.checks[c.id]))
-  return <Card title="每天要先準備" icon="daily">{days.map(({ d, n, list }) => { const left = list.filter((c) => !trip.checks[c.id]).length; return <details key={d.id} class="prep" open={first?.n === n}><summary><b class={`num ${d.kind}`}>{n + 1}</b>{d.title}<span class={left ? 'mid' : 'ok'}>{left || <Icon n="check" size={18} />}</span></summary><Checks trip={trip} list={list} /></details> })}{!days.length && <p class="hint">先排每日行程</p>}</Card>
+  const must = OPEN_STATIONS.flatMap((s) => checksFor(trip, s).filter((c) => c.must))
+  const left = prep.filter((c) => !trip.checks[c.id]).length
+  return <>
+    {must.length > 0 && <Card title="漏了就走不成" icon="alert"><Checks trip={trip} list={must} /></Card>}
+    {days.length > 0 && <Fold title={`每天的準備，還有 ${left} 件`} icon="daily">{days.map(({ d, n, list }) => <details key={d.id} class="prep"><summary><b class={`num ${d.kind}`}>{n + 1}</b>{d.title}<span class="mid">{list.filter((c) => !trip.checks[c.id]).length || <Icon n="check" size={18} />}</span></summary><Checks trip={trip} list={list} /></details>)}</Fold>}
+  </>
 }
-export const Gate = ({ trip, station }: { trip: Trip; station: Parameters<typeof checksFor>[1] }) => <Card title="過關檢查" icon="check"><Checks trip={trip} list={checksFor(trip, station)} /></Card>
+/** 只把漏了就走不成的事攤開，其他收成提醒，不勾也能過。 */
+export function Gate({ trip, station }: { trip: Trip; station: StationId }) {
+  const all = checksFor(trip, station)
+  const must = trip.template === 1 ? all : all.filter((c) => c.must), rest = all.filter((c) => !must.includes(c))
+  return <>
+    {must.length > 0 && station !== 'ready' && <Card title="一定要確認" icon="alert"><Checks trip={trip} list={must} /></Card>}
+    {rest.length > 0 && <Fold title={`提醒 ${rest.length} 件，可以不勾`} icon="hint"><Checks trip={trip} list={rest} /></Fold>}
+  </>
+}

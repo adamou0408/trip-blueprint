@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
-import { ActionError, confirm, createTrip, execute, type Ctx, type Preview } from '../core/actions'
+import { ActionError, confirm, createTrip, execute, upgrade, type Ctx, type Preview } from '../core/actions'
 import { playExample } from '../core/examples'
+import { festivalOf, type Festival } from '../core/festivals'
+import { applyHabits, type Habit } from '../core/habits'
+import { addDays } from '../core/road'
+import { copyShared, type Shared } from '../core/share'
 import { dropShots, sweepShots } from './shots'
 import { ids, newSeed } from '../core/ids'
 import * as cloud from './cloud'
@@ -8,12 +12,12 @@ import type { Role, StationId, Trip } from '../core/types'
 
 /** 第一輪資料只存在這支手機；第二輪改成呼叫伺服器，畫面不用改。 */
 const KEY = 'trip-blueprint:v1'
-interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number }
+interface State { trips: Trip[]; current: string | null; role: Role; toast: string; unsaved: boolean; cloud: boolean; waiting: number; /** 模擬家人的手機時，是哪一位 */ as: string | null; habits: Habit[]; shared: Shared | null; clock: { trip: string; at: string } | null }
 function load(): State {
-  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0 }
+  const empty: State = { trips: [], current: null, role: 'planner', toast: '', unsaved: false, cloud: false, waiting: 0, as: null, habits: [], shared: null, clock: null }
   try {
     const d = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map((t: Trip) => ({ ...t, hopes: t.hopes ?? [] })), current: d.current ?? null } : empty
+    return Array.isArray(d?.trips) ? { ...empty, trips: d.trips.map(upgrade), habits: Array.isArray(d.habits) ? d.habits : [], current: d.current ?? null } : empty
   } catch { return empty }
 }
 let state = load()
@@ -22,20 +26,20 @@ void sweepShots(state.trips.flatMap((t) => t.hopes.map((h) => h.shot)).filter(Bo
 const subs = new Set<() => void>()
 function set(patch: Partial<State>) {
   state = { ...state, ...patch }
-  if ('trips' in patch || 'current' in patch) {
-    try { localStorage.setItem(KEY, JSON.stringify({ trips: state.trips, current: state.current })); state.unsaved = false }
+  if ('trips' in patch || 'current' in patch || 'habits' in patch) {
+    try { localStorage.setItem(KEY, JSON.stringify({ trips: state.trips, current: state.current, habits: state.habits })); state.unsaved = false }
     catch { state.unsaved = true }
   }
   subs.forEach((f) => f())
 }
 export function useStore() {
   const [, tick] = useState(0)
-  useEffect(() => { const f = () => tick((n) => n + 1); subs.add(f); return () => { subs.delete(f) } }, [])
+  useEffect(() => { const f = () => tick((n) => n + 1); subs.add(f); f(); /* 訂閱前就有的變化也要補上 */ return () => { subs.delete(f) } }, [])
   return state
 }
 const ctx = (seed = newSeed()): Ctx => {
   const t = state.trips.find((x) => x.id === state.current)
-  const me = state.role === 'planner' ? t?.members[0] : t?.members[1] ?? t?.members[0]
+  const me = state.role === 'planner' ? t?.members[0] : t?.members.find((m) => m.id === state.as)
   return { actor: { id: me?.id ?? 'me', name: me?.name ?? '我', role: state.role }, via: 'screen', now: () => new Date().toISOString(), newId: ids(seed) }
 }
 let timer = 0
@@ -49,6 +53,8 @@ export function act(name: string, input: unknown = {}): boolean {
     const seed = newSeed()
     const r = execute(t, name, input, ctx(seed))
     if (r.trip !== t) { set({ trips: state.trips.map((x) => (x.id === t.id ? r.trip : x)) }); cloud.push(t.id, { name, input, seed }) }
+    // 假裝旅途中：做完一件，時間跳到下一件之前
+    if (name === 'item.mark' && state.clock?.trip === t.id) setClock(r.trip, Math.round((Date.parse(state.clock.at.slice(0, 10)) - Date.parse(t.start)) / 864e5) + 1)
     return true
   } catch (e) {
     if (!(e instanceof ActionError)) throw e
@@ -73,18 +79,52 @@ export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */
 export async function newTrip() {
   if (state.cloud && cloud.code()) {
-    try { const t = await cloud.create(); return set({ trips: [...state.trips, t], current: t.id, role: 'planner' }) }
+    try { const t = await cloud.create(); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null }); return recall() }
     catch (e) { return toast(e instanceof cloud.Refused ? e.message : '現在連不上，等一下再試') }
   }
-  const t = createTrip({}, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner' })
+  const t = createTrip({}, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null })
+  recall()
 }
+const cur = () => state.trips.find((x) => x.id === state.current)!
+/** 帶入記得的習慣。 */
+const recall = () => applyHabits(state.habits, (name, input) => { act(name, input); return cur() })
+/** 從節慶開始：地點、日期、願望先填好，都還能改。 */
+export async function startFestival(f: Festival) {
+  const before = state.current
+  await newTrip()
+  if (state.current === before) return
+  act('trip.rename', { name: f.name })
+  act('trip.setBasics', { days: f.days })
+  act('place.choose', { place: f.place, reason: `想去${f.name}` })
+  act('trip.setStart', { start: f.from })
+  act('hope.add', { text: f.wish, level: 'must' })
+}
+export const lookOf = (t: Trip) => festivalOf(t)?.look
 export function openExample(id: string, until: StationId = 'daily') {
-  set({ role: 'planner', current: null })
+  set({ role: 'planner', as: null, current: null })
   const t = playExample(id, ctx(), until)
   set({ trips: [...state.trips, t], current: t.id })
 }
-export const openTrip = (id: string | null) => { set({ current: id }); if (id) cloud.pull(id) }
-export const setRole = (role: Role) => set({ role })
+export const openTrip = (id: string | null) => { set({ current: id, role: 'planner', as: null }); if (id) cloud.pull(id) }
+/** 模擬用家人的手機看；null 回到規劃者。 */
+export const setAs = (id: string | null) => set({ as: id, role: id ? 'companion' : 'planner' })
+export const keepHabit = (h: Habit) => set({ habits: [...state.habits.filter((x) => x.id !== h.id), h] })
+export const dropHabit = (id: Habit['id']) => set({ habits: state.habits.filter((x) => x.id !== id) })
+export const toggleHabit = (id: Habit['id']) => set({ habits: state.habits.map((x) => (x.id === id ? { ...x, on: !x.on } : x)) })
+export const openShared = (shared: Shared | null) => set({ shared })
+export function copy(x: Shared) { const t = copyShared(x, ctx()); set({ trips: [...state.trips, t], current: t.id, role: 'planner', as: null, shared: null }); toast('複製好了，先選出發日') }
+
+const local = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
+/** 現在幾點。試用時可以假裝已經出發。 */
+export function clock(t: Trip) { return state.clock?.trip === t.id ? { at: state.clock.at, pretend: true } : { at: local(), pretend: false } }
+/** 假裝走到第幾天，時間停在下一件事前 18 分鐘。 */
+export function setClock(t: Trip, day: number | null, lead = 18) {
+  if (day === null) return set({ clock: null })
+  const items = t.plan[day - 1]?.items ?? [], first = items.find((i) => !t.progress[i.id]) ?? items.at(-1)
+  const [h, m] = (first?.time ?? '09:00').split(':').map(Number) as [number, number]
+  const x = Math.max(0, h * 60 + m - lead)
+  set({ clock: { trip: t.id, at: `${addDays(t.start, day - 1)}T${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}` } })
+}
 /** 刪除只能由人在畫面上做，AI 沒有這個功能。 */
 export async function deleteTrip(id: string) {
   try { await cloud.remove(id) } catch { return toast('現在連不上，還沒刪除') }
@@ -104,7 +144,7 @@ cloud.start({
   waiting: (waiting) => { if (waiting !== state.waiting) set({ waiting }) },
   refused: toast,
   merge(server, pending) {
-    let t = server
+    let t = upgrade(server)
     for (const p of pending) { const c = { ...ctx(p.seed), ...actorOf(t) }; try { t = 'calls' in p ? confirm(t, { calls: p.calls, version: t.version, summaries: [], changes: [] }, { ...c, via: 'ai' }) : execute(t, p.name, p.input, c).trip } catch { /* 伺服器會再判斷一次 */ } }
     set({ trips: state.trips.map((x) => (x.id === t.id ? t : x)) })
   },

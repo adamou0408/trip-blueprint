@@ -1,3 +1,4 @@
+import { newSeed } from '../core/ids'
 /** 截圖另外存在這支手機的 IndexedDB；縮小後重新編碼，順便去掉拍攝地點。 */
 const open = () => new Promise<IDBDatabase>((ok, no) => {
   const r = indexedDB.open('trip-blueprint', 1)
@@ -18,7 +19,7 @@ export async function saveShot(file: File): Promise<string> {
   const g = c.getContext('2d')!
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); img.close()
   const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('encode'))), 'image/jpeg', 0.82))
-  const id = crypto.randomUUID()
+  const id = newSeed()
   await tx('readwrite', (s) => s.put(blob, id))
   return id
 }

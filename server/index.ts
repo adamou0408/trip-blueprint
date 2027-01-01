@@ -1,5 +1,5 @@
 import { ids } from '../src/core/ids'
-import { ActionError, confirm, createTrip, execute, type Call, type Actor, type Ctx } from '../src/core/actions'
+import { ActionError, confirm, createTrip, execute, upgrade, type Call, type Actor, type Ctx } from '../src/core/actions'
 import type { LogEntry, Role, Trip } from '../src/core/types'
 
 /** 存檔只用到這幾個方法，實作在 pg.ts。 */
@@ -29,7 +29,7 @@ async function enter(req: Request, env: Env, id: string): Promise<{ actor: Actor
   const row = a && await env.DB.prepare('SELECT data, version FROM trips WHERE id = ?').bind(id).first<{ data: string; version: number }>()
   if (!a || !row) throw new Http(404, 'not_found', '找不到這趟旅行')
   const log = await env.DB.prepare('SELECT entry FROM trip_log WHERE trip_id = ? AND version <= ? ORDER BY version').bind(id, row.version).all<{ entry: string }>()
-  return { actor: { id: a.actor_id, name: a.name, role: a.role }, trip: { ...JSON.parse(row.data), version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) } }
+  return { actor: { id: a.actor_id, name: a.name, role: a.role }, trip: upgrade({ ...JSON.parse(row.data), version: row.version, log: log.results.map((l) => JSON.parse(l.entry) as LogEntry) }) }
 }
 const bare = ({ log: _l, version: _v, ...t }: Trip) => JSON.stringify(t)
 

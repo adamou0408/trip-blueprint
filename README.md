@@ -7,6 +7,15 @@ npm install
 npm run dev
 ```
 
-接上伺服器：先用 `server/setup.sql` 開資料庫和帳號，再 `npm run build`，設定 `DATABASE_URL` 和 `TEST_CODE` 後 `npm start`。Render 的設定在 `render.yaml`。
+一個指令試用（網頁、伺服器、資料庫一起，需要 Node 22）：
+
+```sh
+npm ci
+npm run try
+```
+
+打開 http://localhost:3000 ，範例旅程可以直接點。要存到伺服器，就在首頁填終端機顯示的測試通行碼。資料放在 `.data/`，刪掉就重來。`PORT` 可以換埠號；要讓同一個網路的手機也能開，加上 `HOST=0.0.0.0`。Windows 也能用。
+
+正式接上伺服器：先用 `server/setup.sql` 開資料庫和帳號，再 `npm run build`，設定 `DATABASE_URL` 和 `TEST_CODE` 後 `npm start`。Render 的設定在 `render.yaml`。
 
 各國資料是 2027-01-01 的草稿，尚未確認，出發前請查官方網站。

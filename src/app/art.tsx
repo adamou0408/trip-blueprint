@@ -1,3 +1,4 @@
+import type { Look } from '../core/festivals'
 import type { Place } from '../core/places'
 
 // 圖示與風景都是自己畫的，沒有外部圖片。
@@ -15,6 +16,7 @@ const I: Record<string, string> = {
   main: 'M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z', easy: 'M5 19C4 10 10 4 20 4c0 10-6 16-15 15zM5 19l8-8', rest: 'M20 14.500A8.500 8.500 0 119.500 4a7 7 0 0010.500 10.500z',
   cloud: 'M7 18a4.500 4.500 0 01-.5-9A6 6 0 0118 10.500a3.800 3.800 0 01-.5 7.500z',
   heart: 'M12 20s-7.500-4.500-7.500-10A4.200 4.200 0 0112 7a4.200 4.200 0 017.500 3c0 5.500-7.500 10-7.500 10z', mic: 'M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5.500 11a6.500 6.500 0 0013 0M12 17.500V21M9 21h6', shot: 'M5 5h14a1 1 0 011 1v12a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM4 16l5-5 4 4 2.500-2.500L20 16M15.500 9h.01', link: 'M10 14a4 4 0 005.700 0l3-3A4 4 0 0013 5.300l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1', hint: 'M9 18h6M10 21h4M8 14.500A6 6 0 1116 14.500c-.7.7-1 1.300-1 2H9c0-.7-.3-1.300-1-2z',
+  sun: 'M12 16.5a4.500 4.500 0 100-9 4.500 4.500 0 000 9zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400', bag: 'M6 8h12l1 12H5zM9 8V6.500a3 3 0 016 0V8', phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
   check: 'M5 12.500l4.500 4.500L19 7.500', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', close: 'M6 6l12 12M18 6L6 18', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', undo: 'M8 5L4 9l4 4M4 9h10a6 6 0 010 12h-3',
   clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.500 2', swap: 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7', umbrella: 'M12 3v1M3 13a9 9 0 0118 0zM12 13v6a2 2 0 01-4 0', map: 'M9 4L3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20',
   plane: 'M10.500 13.500L3 11l1.500-1.500 7.500.5L16.500 5c1-1 2.800-1.300 3.500-1s0 2.500-1 3.500l-5 4.500.5 7.500L13 21z', pass: 'M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 13a3 3 0 100-6 3 3 0 000 6zM9 17h6', shield: 'M12 3l7.500 3v5.500c0 4.500-3 7.800-7.500 9.500-4.500-1.700-7.500-5-7.500-9.500V6z',
@@ -32,10 +34,23 @@ const SKY: Record<Place['scene'], [string, string, string, string]> = {
   sea: ['#bfe6ea', '#f9dca0', '#2b8f9c', '#f3e0b5'], city: ['#cfd9f0', '#f7c9a8', '#52688f', '#33476b'], temple: ['#f8d9cf', '#fbeed6', '#c94f3c', '#6d8f6a'],
   canal: ['#f6d8b0', '#fbeed6', '#c8794a', '#3f8f9b'], peak: ['#c6e0f2', '#eef6f4', '#7b93a8', '#5a9467'], palm: ['#ffdca6', '#fff0d2', '#2f9480', '#37a3ae'],
 }
+const LOOK: Record<Look, [string, string]> = { sakura: ['#fbd5dc', '#fdeee0'], maple: ['#f6c79a', '#fdeccb'], lantern: ['#1d2b57', '#6a4a7c'], firework: ['#131f45', '#31457e'], snow: ['#22406b', '#8fb3d4'] }
+const P7 = [[30, 30], [78, 58], [122, 22], [168, 66], [214, 30], [258, 70], [300, 40]] as const
+/** 節慶只換天色和點綴，地方還是看得出來。 */
+function Festive({ look }: { look: Look }) {
+  if (look === 'sakura' || look === 'maple') {
+    const [x, y] = look === 'sakura' ? ['#f29bb2', '#f9c3cf'] : ['#d9542f', '#f0903a']
+    return <g><path d="M22 150V70M298 150V78" stroke="#6b4a3c" stroke-width="8" />{[[4, 58, 26], [34, 44, 28], [56, 66, 20], [270, 70, 22], [296, 52, 30], [318, 70, 24]].map(([cx, cy, r], i) => <circle key={i} cx={cx} cy={cy} r={r} fill={i % 2 ? y : x} />)}{P7.map(([cx, cy], i) => <ellipse key={i} cx={cx} cy={cy + 40} rx="5" ry="3" transform={`rotate(${i * 40} ${cx} ${cy + 40})`} fill={i % 2 ? x : y} />)}</g>
+  }
+  if (look === 'lantern') return <g>{P7.map(([x, y], i) => <g key={i}><circle cx={x} cy={y} r="17" fill="#ffb648" opacity=".25" /><path d={`M${x - 8} ${y - 9}h16l-2 18h-12z`} fill="#ffc861" /><path d={`M${x - 4} ${y + 9}h8`} stroke="#e2583e" stroke-width="3" /></g>)}</g>
+  if (look === 'firework') return <g fill="none" stroke-width="3" stroke-linecap="round">{([[70, 42, '#ffd166'], [170, 30, '#ff8fa3'], [258, 48, '#9be7ff']] as const).map(([x, y, k]) => <g key={x} stroke={k}>{[...Array(10)].map((_, i) => { const q = (i * Math.PI) / 5; return <path key={i} d={`M${x + 9 * Math.cos(q)} ${y + 9 * Math.sin(q)}L${x + 25 * Math.cos(q)} ${y + 25 * Math.sin(q)}`} /> })}</g>)}</g>
+  return <g fill="#fff">{[...P7, ...P7.map(([x, y]) => [x + 20, y + 50] as const)].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 3 ? 3 : 4.5} />)}</g>
+}
 /** 每個地方一張風景，讓人先用看的挑。 */
-export function Scene({ kind, seed = '' }: { kind: Place['scene']; seed?: string }) {
-  const [a, b, c, d] = SKY[kind]
-  const id = `s-${kind}-${seed}`
+export function Scene({ kind, seed = '', look }: { kind: Place['scene']; seed?: string; look?: Look }) {
+  const [, , c, d] = SKY[kind]
+  const [a, b] = look ? LOOK[look] : SKY[kind]
+  const id = `s-${kind}-${look ?? ''}-${seed}`
   const shift = [...seed].reduce((n, x) => n + x.charCodeAt(0), 0) % 5
   return (
     <svg class="scene" viewBox="0 0 320 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
@@ -48,6 +63,7 @@ export function Scene({ kind, seed = '' }: { kind: Place['scene']; seed?: string
       {kind === 'canal' && <><path d="M0 110V52h44v-10h40v16h38v52zM198 110V46h42v12h38V38h42v72z" fill={c} /><path d="M122 110V62q38-24 76 0v48q-38-44-76 0z" fill="#e6b684" /><path d="M12 64h9v14h-9zM32 64h9v14h-9zM56 58h9v14h-9zM96 70h9v14h-9zM210 60h9v14h-9zM252 70h9v14h-9zM292 54h9v14h-9z" fill="#fff1d6" /><rect y="108" width="320" height="42" fill={d} /><path d="M96 126q52 16 112 0l10-10q-66 12-132 0z" fill="#22384a" /><path d="M176 122l22-40" stroke="#22384a" stroke-width="3" /></>}
       {kind === 'peak' && <><path d="M0 128L66 46l34 40 50-66 62 78 32-34 76 64v22H0z" fill={c} /><path d="M66 46l-20 25 14-5 10 9 12-9zM150 20l-25 33 15-7 12 12 14-12 12 8zM244 64l-14 15 14-4 15 5z" fill="#fff" /><path d="M0 150v-26q70-22 150-6t170-8v40z" fill={d} /><path d="M44 130l9-24 9 24zM64 134l8-20 8 20zM268 128l9-24 9 24z" fill="#36674a" /></>}
       {kind === 'palm' && <><path d="M170 96l40-34 30 20 34-22 46 36z" fill="#7fae8b" /><rect y="94" width="320" height="56" fill={d} /><path d="M0 150q60-50 170-26 90 18 150 8v18z" fill="#f6e1ae" /><path d="M78 136q-2-44 10-74" stroke="#7b5639" stroke-width="7" fill="none" /><path d="M88 62q-34-14-46 12 26-10 46-12zm0 0q34-16 48 10-26-8-48-10zm0 0q-16-30-42-20 24 6 42 20zm0 0q14-30 42-22-24 8-42 22z" fill={c} /></>}
+      {look && <Festive look={look} />}
     </svg>
   )
 }

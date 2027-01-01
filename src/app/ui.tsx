@@ -35,9 +35,13 @@ export function Checks({ trip, list }: { trip: Trip; list: { id: string; text: s
 export const Card = ({ title, icon, children, cls = '' }: { title?: string; icon?: string; children: ComponentChildren; cls?: string }) => (
   <section class={`card ${cls}`}>{title && <h2>{icon && <Icon n={icon} />}{title}</h2>}{children}</section>
 )
+/** 收起來的內容：需要時才打開，畫面只留一件主要的事。 */
+export const Fold = ({ title, icon, children, open = false }: { title: string; icon?: string; children: ComponentChildren; open?: boolean }) => <details class="card fold" open={open}><summary>{icon && <Icon n={icon} />}<b>{title}</b><Icon n="next" size={18} /></summary>{children}</details>
 /** 送出後才清空，失敗時保留已經打的字。 */
 export function AddLine({ placeholder, onAdd, label }: { placeholder: string; label: string; onAdd: (v: string) => boolean }) {
   const [v, set] = useState('')
   return <form class="add" onSubmit={(e) => { e.preventDefault(); if (v.trim() && onAdd(v.trim())) set('') }}><input aria-label={label} value={v} maxLength={60} placeholder={placeholder} onInput={(e) => set(e.currentTarget.value)} /><Mic label={`用說的${label}`} onText={(x) => set((v + x).slice(0, 60))} /><button aria-label={label}><Icon n="plus" /></button></form>
 }
+export const guess = (t: string) => (/餐|吃|市場|夜市/.test(t) ? 'food' : /火車|飛|搭|開車|機場|公車|車站|回家|出發/.test(t) ? 'move' : /入住|退房|旅館|民宿/.test(t) ? 'stay' : /休息|午睡/.test(t) ? 'rest' : /明天|家長會/.test(t) ? 'chat' : 'main')
+export const driveLink = (q: string) => `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(q)}`
 export const mapsLink = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`

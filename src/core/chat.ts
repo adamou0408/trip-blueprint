@@ -2,17 +2,18 @@ import { ActionError, COST_NAME, execute, preview, type Call, type Ctx, type Pre
 import type { Candidate } from './estimate'
 import { PLACES } from './places'
 import type { budget, statusOf } from './status'
+import type { Now } from './road'
 import type { Day, Trip } from './types'
 
 /** 回答問題，或提出一批修改。真的 AI 和模擬的都用同一個樣子，之後直接替換。 */
 export interface Reply { text: string; calls?: Call[] }
-export interface Brain { simulated: boolean; reply(text: string, ask: <T>(name: string, input?: unknown) => T, trip: Trip): Promise<Reply> }
+export interface Brain { simulated: boolean; reply(text: string, ask: <T>(name: string, input?: unknown) => T, trip: Trip, at: string): Promise<Reply> }
 export interface Turn { text: string; preview?: Preview }
 
 /** AI 只能查詢和提案；這裡只試算，人按確認才會寫入。 */
-export async function talk(trip: Trip, text: string, brain: Brain, ctx: Ctx): Promise<Turn> {
+export async function talk(trip: Trip, text: string, brain: Brain, ctx: Ctx, at = ctx.now().slice(0, 16)): Promise<Turn> {
   const ai: Ctx = { ...ctx, via: 'ai' }
-  const r = await brain.reply(text, (name, input = {}) => execute(trip, name, input, ai).result as never, trip)
+  const r = await brain.reply(text, (name, input = {}) => execute(trip, name, input, ai).result as never, trip, at)
   if (!r.calls?.length) return { text: r.text }
   try { return { text: r.text, preview: preview(trip, r.calls, ai) } } catch (e) {
     if (!(e instanceof ActionError)) throw e
@@ -35,7 +36,7 @@ const yuan = (n: number) => n.toLocaleString('en-US')
 /** 模擬的 AI：只認得幾種說法，不連外、不花錢。 */
 export const simulated: Brain = {
   simulated: true,
-  async reply(raw, ask, trip) {
+  async reply(raw, ask, trip, at) {
     const t = [...raw.trim()].map((c) => TRAD[c] ?? c).join('')
     const nth = t.match(new RegExp(`第\\s*${N}\\s*天`))
     if (nth) {
@@ -46,6 +47,12 @@ export const simulated: Brain = {
       if (kind) return { text: `把第 ${n} 天改成${kind === 'easy' ? '輕鬆' : '休息'}日。內容要不要拿掉，你再決定。`, calls: [{ name: 'day.update', input: { id: day.id, kind } }] }
       const d = ask<Day>('trip.day', { day: n })
       return { text: `第 ${n} 天：${d.title}。${d.items.map((i) => `${i.time} ${i.title}`).join('、')}` }
+    }
+    if (/下一件|接下來|等一下/.test(t)) {
+      const n = ask<Now>('trip.now', { at })
+      if (n.phase === 'before') return { text: `再 ${n.toGo} 天出發。` }
+      if (n.next) return { text: `${n.next.time} ${n.next.title}。${n.next.onDay.length ? `帶著：${n.next.onDay.join('、')}。` : ''}` }
+      return { text: n.phase === 'during' ? '今天都做完了，休息吧。' : n.phase === 'after' ? '這趟走完了。' : '先選出發日，排好每天行程。' }
     }
     if (/多少錢|花多少|花費|預算/.test(t)) {
       const b = ask<ReturnType<typeof budget>>('trip.budget')

@@ -31,6 +31,7 @@ try {
   await page.getByLabel('測試通行碼').fill('錯的'); await btn('開始一趟旅行').click()
   await page.getByText('測試中，還沒開放').waitFor(); if (await row()) fail('通行碼錯了還能建立')
   await page.getByLabel('測試通行碼').fill('測試'); await btn('開始一趟旅行').click()
+  await page.locator('.fold > summary', { hasText: '許願清單' }).click()
   await wish('看海'); await wish('看山')
   await until(async () => (await row())?.hopes.length === 2, '沒有存到伺服器')
   // 剛加的東西馬上再改，編號要對得上
@@ -45,7 +46,7 @@ try {
   // 別處改過，重新打開會更新
   const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
   await page.reload(); await page.waitForFunction(() => document.querySelector('.title')?.value === '別處改的名字')
-  await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
+  await page.locator('.fold > summary', { hasText: '更多' }).click(); await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
   console.log('伺服器版：存檔、斷網補送、更新、刪除都通過')
 } catch (e) { console.error(String(e).slice(0, 900)); bad = 1 } finally { await browser.close(); web.close(); await v.close() }
 process.exit(bad)
