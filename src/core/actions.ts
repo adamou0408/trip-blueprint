@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { diff, revert } from './diff'
 import { compare, estimate, legsOf, relax } from './estimate'
 import { DUTY, mineOf } from './duty'
+import { chooseEat, mealAt, mealBoard, mealsOf, mealTrouble, pickedOf, releaseEat, tidyEats, wantedIn } from './eat'
 import { entryKey, HOME_PASSPORT } from './entry'
 import { factName, fieldsOf, specOf } from './spec'
 import { monthOf } from './wishes'
@@ -16,6 +17,7 @@ import { versus } from './versus'
 import { isWholeCountry } from './cities'
 import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
+import { MAX_DRAFTS } from './ids'
 import { shareOf } from './share'
 import { isSortField, sortField } from './sort'
 import { boardError, pickOf } from './best'
@@ -89,6 +91,7 @@ const board = z.object({
 const callIn = z.object({ name: z.string().max(40), input: z.unknown() })
 /** 公休和位置，查到才寫 */
 const spotFacts = { closed: z.array(z.number().int().min(0).max(6)).max(7).optional(), at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() }
+const yesNo = z.enum(['yes', 'no', '']).default('')
 const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
 }
@@ -176,6 +179,19 @@ function itemAt(trip: Trip, id: string) {
 /** 換掉檢查文字時清掉舊的勾，避免沒做的事顯示已完成。 */
 function clearItemChecks(trip: Trip, id: string) {
   for (const k of Object.keys(trip.checks)) if (k.startsWith(`${id}.`)) delete trip.checks[k]
+}
+/** 一餐只選一家。選了不用把每日行程再確認一次；出發前多了要訂位、要先問的，才請人再看出門前那一步。 */
+function pickEat(t: Trip, id: string, sure: boolean, ctx: Ctx) {
+  const o = find(t.eats, id, '選項'), m = mealAt(t, o.item), was = pickedOf(t, o.item)
+  if (!m) throw new ActionError('invalid', '這一餐已經不在，或已經訂好了')
+  if (was === o) throw new ActionError('invalid', '已經選這家了')
+  const bad = mealTrouble(t, m, o)
+  if (bad.length && !sure) throw new ActionError('blocked', `${o.title}不行：${bad.join('、')}`)
+  if (was && releaseEat(t, was)) clearItemChecks(t, o.item)
+  chooseEat(t, m, o)
+  if (o.did!.cut.length) clearItemChecks(t, o.item)
+  if (o.did!.prep.length && t.steps.ready.status === 'done' && !(t.start && ctx.now().slice(0, 10) >= t.start)) touch(t, 'ready')
+  return { m, o }
 }
 const byTime = (a: { time: string }, b: { time: string }) => a.time.localeCompare(b.time)
 
@@ -477,6 +493,41 @@ export const ACTIONS: Record<string, Action> = {
       return `拿掉：${o.title}`
     },
   }),
+  // ── 每一餐 ──
+  'eat.advice': def({
+    title: '每一餐推薦哪一家、為什麼', level: 'read', roles: ALL, input: none,
+    run: (t) => mealsOf(t).map((m) => { const b = mealBoard(t, m, t.eats.filter((e) => e.item === m.item.id).map((e) => wantedIn(t, e))); return { item: m.item.id, day: m.n + 1, time: m.item.time, meal: m.name, picked: pickedOf(t, m.item.id)?.title ?? null, best: pickOf(b)?.name ?? null, unknown: b.unknown, options: b.options.map((o) => ({ name: o.name, why: o.why, no: o.no })) } }),
+  }),
+  'eat.add': def({
+    title: '記下一餐的一個選項', level: 'write', roles: PC,
+    input: z.object({
+      item: z.string().max(60), title: text(40).min(1), kind: z.enum(['sit', 'snack', 'store', 'hotel']).default('sit'),
+      price: z.tuple([money, money]).refine(([a, b]) => a <= b).nullable().default(null), walk: z.number().int().min(0).max(300).nullable().default(null),
+      hours: z.array(z.tuple([time, time])).min(1).max(4).nullable().default(null), closed: z.array(z.number().int().min(0).max(6)).max(7).nullable().default(null), reserve: z.enum(['need', 'no', '']).default(''),
+      veg: yesNo, kid: yesNo, elder: yesNo, avoid: z.record(z.string().trim().min(1).max(20), z.enum(['yes', 'no'])).default({}).refine((x) => Object.keys(x).length <= 20),
+      at: spotFacts.at, note: text(120).default(''), url: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]).default(''), pick: z.boolean().default(false), sure: z.boolean().default(false), sim: z.literal(true).optional(),
+    }),
+    run(t, { pick, sure, ...i }, ctx) {
+      const m = mealAt(t, i.item)
+      if (!m) throw new ActionError('invalid', '這一餐已經不在，或已經訂好了')
+      const same = t.eats.find((e) => e.item === i.item && e.title === i.title)
+      // 選好的那家再交一次：沒說要換就不動它
+      if (same?.state === 'picked') { if (!pick) return `${i.title}已經選好了`; if (releaseEat(t, same)) clearItemChecks(t, i.item) }
+      t.eats = t.eats.filter((e) => e !== same)
+      if (t.eats.filter((e) => e.item === i.item).length >= 12) throw new ActionError('invalid', '這一餐最多比 12 個')
+      t.eats.push({ id: ctx.newId(), ...i, state: 'idea', checkedAt: ctx.now().slice(0, 10), by: ctx.actor.name })
+      if (pick) pickEat(t, t.eats.at(-1)!.id, sure, ctx)
+      return `第 ${m.n + 1} 天${m.name}：${pick ? '吃' : '多一個選項，'}${i.title}`
+    },
+  }),
+  'eat.pick': def({
+    title: '這一餐吃這家', level: 'write', roles: PC, input: z.object({ id: z.string(), /** 不合這趟的人或沒開，看過還是要選 */ sure: z.boolean().default(false) }),
+    run(t, i, ctx) { const { m, o } = pickEat(t, i.id, i.sure, ctx); return `第 ${m.n + 1} 天${m.name}：吃${o.title}` },
+  }),
+  'eat.drop': def({
+    title: '拿掉一餐的一個選項', level: 'write', roles: PC, input: z.object({ id: z.string() }),
+    run(t, i) { const o = find(t.eats, i.id, '選項'); if (o.state === 'picked' && releaseEat(t, o)) clearItemChecks(t, o.item); t.eats = t.eats.filter((x) => x !== o); return `拿掉：${o.title}` },
+  }),
   // ── 全部看過，推薦一個 ──
   'ride.look': def({
     title: '每一站當地怎麼移動，照手上的資料先推薦一個', level: 'read', roles: ALL, input: none,
@@ -716,7 +767,7 @@ export const ACTIONS: Record<string, Action> = {
       drafts: z.array(z.object({
         field: z.string().max(60), title: name, why: text(300).default(''),
         options: z.array(z.object({ label: name, note: text(200).default(''), calls: z.array(callIn).min(1).max(5), sources: z.array(source).max(5).default([]) })).max(30),
-      })).min(1).max(20),
+      })).min(1).max(MAX_DRAFTS),
     }),
     run(t, i, ctx) {
       const fields = fieldsOf(t)
@@ -742,7 +793,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
   'draft.accept': def({
     title: '採用 AI 填的', level: 'human', roles: PC,
-    input: z.object({ picks: z.array(z.object({ id: z.string(), options: z.array(z.number().int().min(0).max(29)).min(1).max(30), /** 人改過的重要程度：第幾個 → 哪一種 */ levels: z.record(z.string().regex(/^\d{1,2}$/), level).optional() })).min(1).max(20), /** 後來有人改過同一處，看過了還是要用 */ sure: z.boolean().default(false) }),
+    input: z.object({ picks: z.array(z.object({ id: z.string(), options: z.array(z.number().int().min(0).max(29)).min(1).max(30), /** 人改過的重要程度：第幾個 → 哪一種 */ levels: z.record(z.string().regex(/^\d{1,2}$/), level).optional() })).min(1).max(MAX_DRAFTS), /** 後來有人改過同一處，看過了還是要用 */ sure: z.boolean().default(false) }),
     run(t, i, ctx) {
       if (t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
       const fields = fieldsOf(t), order = (id: string) => fields.findIndex((f) => f.id === find(t.drafts, id, '草稿').field)
@@ -753,20 +804,22 @@ export const ACTIONS: Record<string, Action> = {
         if (!i.sure && draftMoved(t, d)) throw new ActionError('stale', `「${d.title}」填好之後又改過，看一下再採用`)
         const picked = [...new Set(p.options)].map((n) => d.options[n]).filter((o) => !!o)
         if (!picked.length || (f.pick === 'one' && picked.length > 1)) throw new ActionError('invalid', '選一個')
-        // 交通住宿沒選的也留著比，之後想換不用重查
-        const keep = d.field.startsWith('offer:') ? d.options.filter((o) => !picked.includes(o)) : []
+        // 交通住宿和每一餐，沒選的也留著比，之後想換不用重查
+        const offer = d.field.startsWith('offer:'), meal = d.field.startsWith('meal:')
+        const keep = offer || meal ? d.options.filter((o) => !picked.includes(o)) : []
         for (const o of [...keep, ...picked]) for (const call of o.calls) {
-          const c = d.field.startsWith('offer:') ? { ...call, input: { ...(call.input as object), pick: picked.includes(o), url: (call.input as { url?: string }).url || (o.sources[0]?.url ?? ''), ...(d.sim ? { sim: true } : {}) } } : leveled(call, p.levels?.[d.options.indexOf(o)])
+          const c = offer || meal ? { ...call, input: { ...(call.input as object), pick: picked.includes(o), url: (call.input as { url?: string }).url || (o.sources[0]?.url ?? ''), ...(d.sim && offer ? { sim: true } : {}), ...(meal ? { sure: i.sure } : {}) } } : leveled(call, p.levels?.[d.options.indexOf(o)])
           const { a, input } = resolve(c, { ...ctx, via: 'ai' })
           if (!f.actions.includes(c.name) || a.level !== 'write') throw new ActionError('invalid', '這一格不能這樣填')
           a.run(t, input, ctx)
+          if (meal && o.sources[0]) { const x = input as { item: string; title: string }, e = t.eats.find((y) => y.item === x.item && y.title === x.title); if (e) e.checkedAt = o.sources[0].checkedAt }
           if (c.name === 'fact.set' && o.sources[0]) { const x = input as { place: string; key: string }; t.facts[x.place]![x.key]!.src = o.sources[0] }
         }
         sortedOff(t, d.field)
         const src = picked.flatMap((o) => o.sources)
         if (src.length) { t.sources[d.field] = [...(f.pick === 'many' ? t.sources[d.field] ?? [] : []), ...src].slice(-30); if (d.field.startsWith('entry:')) { const e = t.entry[d.field.slice(6)]; if (e) e.checkedAt = src.map((s) => s.checkedAt).sort()[0]! } }
-        // 有得選的，把選了什麼、沒選什麼記下來
-        if (f.pick === 'one' && d.options.length > 1) t.decisions.push({ id: ctx.newId(), station: f.station, choice: picked[0]!.label, rejected: d.options.filter((o) => o !== picked[0]).map((o) => o.label).join('、').slice(0, 200), reason: picked[0]!.note || d.why.slice(0, 200), source: src[0]?.url ?? '', at: ctx.now(), by: ctx.actor.name })
+        // 有得選的，把選了什麼、沒選什麼記下來；每一餐的選項本來就留著，不用再記一份
+        if (f.pick === 'one' && d.options.length > 1 && !meal) t.decisions.push({ id: ctx.newId(), station: f.station, choice: picked[0]!.label, rejected: d.options.filter((o) => o !== picked[0]).map((o) => o.label).join('、').slice(0, 200), reason: picked[0]!.note || d.why.slice(0, 200), source: src[0]?.url ?? '', at: ctx.now(), by: ctx.actor.name })
         t.drafts = t.drafts.filter((x) => x.id !== d.id)
         // 看過並採用，就是這一步好了，不用再按一次
         if (f.settles && !blockers(t, f.settles).length) t.steps[f.settles] = { status: 'done', by: ctx.actor.name, at: ctx.now() }
@@ -917,7 +970,7 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], best: t.best ?? {}, passport: t.passport ?? HOME_PASSPORT })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], best: t.best ?? {}, eats: t.eats ?? [], passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
@@ -925,7 +978,7 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wishes: [], watch: {}, facts: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], best: {}, proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], best: {}, eats: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
@@ -947,6 +1000,7 @@ function apply(trip: Trip, call: Call, ctx: Ctx): { trip: Trip; result: unknown 
   const draft = structuredClone(trip)
   const result = a.run(draft, input, ctx)
   if (a.level === 'read') return { trip, result }
+  if (a.level !== 'draft') for (const id of tidyEats(draft)) clearItemChecks(draft, id)
   const r = range(draft)
   const last = draft.ranges.at(-1)
   if (call.name !== 'trip.undo' && call.name !== 'trip.restore' && r[1] && (!last || last.range[0] !== r[0] || last.range[1] !== r[1])) {
