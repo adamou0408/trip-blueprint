@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, upgrade, type Ctx } from '../src/core/actions'
+import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
 import { compare, estimate } from '../src/core/estimate'
 import { EXAMPLES, playExample } from '../src/core/examples'
 import { hints, hopeList, unplaced } from '../src/core/hopes'
@@ -92,7 +92,8 @@ describe('安全感', () => {
       ['item.useBackup', { id: i.id }], ['day.remove', { id: d.id }], ['day.swap', { a: d.id, b: full.plan[1]!.id }], ['groups.set', { groups: [] }],
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
-      ['check.set', { id: 'pick.1', done: false }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
+      ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { cares: ['visa'], maxHours: 4 }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
+      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
       const back = run(run(full, name, input), 'trip.undo')
@@ -109,9 +110,10 @@ describe('安全感', () => {
   })
   it('沒勾完不能確認，可以略過並記得', () => {
     let t = run(createTrip({}, P), 'place.choose', { place: 'japan' })
-    // 出國：護照沒看過不能過；一般提醒不擋
+    // 規劃途中不用勾；漏了就走不成的事，出門前才收
     expect(code(() => run(t, 'station.confirm', { station: 'pick' }))).toBe('ok')
-    expect(code(() => run(t, 'station.confirm', { station: 'needs' }))).toBe('blocked')
+    expect(code(() => run(t, 'station.confirm', { station: 'needs' }))).toBe('ok')
+    expect(blockers(t, 'route')).toEqual(['還沒選出發日'])
     t = run(t, 'station.skip', { station: 'pick' })
     expect(statusOf(t).skipped).toEqual(['挑國家'])
     expect(blockers(t, 'ready').join()).toContain('前面還有')
@@ -158,10 +160,10 @@ describe('許願和參考來源', () => {
     expect(t.steps.daily.status).toBe('recheck')
     expect(t.steps.sights.status).toBe('done')
   })
-  it('家人可以許願，重要程度由規劃者決定', () => {
+  it('家人可以許願；重要程度由人決定，大家都能標', () => {
     const fam = ctx('companion')
     expect(last(add(base, { text: '吃冰' }, fam)).level).toBe('want')
-    expect(code(() => add(base, { text: '吃冰', level: 'must' }, fam))).toBe('forbidden')
+    expect(last(add(base, { text: '吃冰', level: 'must' }, fam)).level).toBe('must')
   })
 })
 
@@ -170,7 +172,7 @@ describe('預算區間', () => {
   it('沒有資料就不估', () => expect(estimate([{ place: 'hongkong', days: 3 }], members)).toBeNull())
   it('橙色警示不進前三名', () => {
     for (const wish of Object.keys(WISH_WORD) as Wish[]) for (const days of [2, 5, 12])
-      expect(compare(members, days, [wish], null).slice(0, 3).every((c) => c.place.safety !== 'orange')).toBe(true)
+      expect(compare({ ...createTrip({}, P), members, days, wishes: [wish] }).slice(0, 3).every((c) => c.place.safety !== 'orange')).toBe(true)
   })
   it('訂好後區間變窄，已訂的金額不被重算', () => {
     let t = playExample('osaka', P, 'pick')
@@ -207,9 +209,9 @@ describe('精簡過的檢查', () => {
     for (const id of ['abroad.1', 'abroad.2', 'abroad.3', 'book.1', 'care.4']) t = run(t, 'check.set', { id, done: true })
     expect(statusOf(run(t, 'station.confirm', { station: 'ready' }))).toMatchObject({ ready: true, next: null })
   })
-  it('第一版範本的舊旅行，照舊全部要勾', () => {
+  it('第一版範本的舊旅行，也只在出門前收漏了就走不成的事', () => {
     const t = { ...run(createTrip({}, P), 'place.choose', { place: 'taiwan' }), template: 1 }
-    expect(blockers(t, 'pick').join()).toContain('4 項')
+    expect(blockers(t, 'pick')).toEqual([]); expect(blockers(t, 'ready').join()).toContain('1 項')
   })
 })
 
@@ -249,7 +251,7 @@ describe('家人', () => {
     const m = mineOf(x, b!.id, '2027-07-02T07:00')
     expect(m.goal!.title).toBe(x.plan[0]!.items[0]!.title); expect(m.open.map((o) => o.name)).toContain('想看夜景')
     expect(mineOf(x, c!.id, '2027-07-02T07:00')).toMatchObject({ goal: null, open: [], simple: false })
-    expect(code(() => run(x, 'day.update', { id: x.plan[0]!.id, title: '改' }, fam))).toBe('forbidden')
+    expect(code(() => run(x, 'trip.settle', { done: true }, fam))).toBe('forbidden')
     expect(code(() => run(t, 'member.duty', { member: c!.id, duties: [] }, fam))).toBe('forbidden')
     expect(code(() => run(t, 'member.duty', { member: t.members.find((k) => k.age === 'kid')!.id, duties: ['drive'] }))).toBe('invalid')
   })
@@ -288,19 +290,19 @@ describe('分享', () => {
 
 describe('想要的旅行', () => {
   it('可以選好幾種，理由說得清楚；舊存檔的那一種還在', () => {
-    const t = run(createTrip({}, P), 'trip.setBasics', { wishes: ['snow', 'spa'], days: 6 }), top = compare(t.members, t.days, t.wishes, null)
-    expect(top[0]!.place.id).toBe('japan'); expect(top[0]!.good.join()).toContain('看雪滑雪、溫泉放鬆')
+    const t = run(createTrip({}, P), 'trip.setBasics', { wishes: ['snow', 'spa'], days: 6 }), top = compare(t)
+    expect(top[0]!.place.id).toBe('japan'); expect(top[0]!.good.join()).toContain('能滑雪')
     expect(code(() => run(t, 'trip.setBasics', { wishes: ['snow', 'spa', 'sea', 'food'] }))).toBe('invalid')
     const { wishes: _, ...old } = t; expect(upgrade({ ...old, wish: 'sea' } as unknown as Trip).wishes).toEqual(['sea'])
   })
 })
 describe('旅遊導圖', () => {
-  it('八個分支一次看完，缺的和沒排的會標出來', () => {
+  it('分支一次看完，缺的和沒排的會標出來', () => {
     const by = (t: Trip) => Object.fromEntries((execute(t, 'trip.overview', {}, P).result as Node[]).map((n) => [n.id, n]))
-    const a = by(createTrip({}, P)); expect(Object.keys(a)).toHaveLength(8); expect(a.where!.tone).toBe('bad'); expect(a.cost!.value).toBe('先不估')
+    const a = by(createTrip({}, P)); expect(Object.keys(a)).toHaveLength(9); expect(a.where!.tone).not.toBe('bad'); expect(a.cost!.value).toBe('先不估')
     const t = playExample('osaka', P), b = by(t)
-    expect(b.missing).toMatchObject({ tone: 'ok', go: null }); expect(b.steps!.value).toBe('7/7 站'); expect(b.days!.lines).toHaveLength(7)
-    expect(by(run(t, 'check.set', { id: 'care.4', done: false })).missing).toMatchObject({ value: '1 件', tone: 'bad' })
+    expect(b.missing).toMatchObject({ tone: 'ok', go: null }); expect(b.steps!.value).toBe('完成 7 步，共 7 步'); expect(b.days!.lines).toHaveLength(7)
+    expect(by(run(t, 'check.set', { id: 'care.4', done: false })).missing).toMatchObject({ value: '1 件', tone: 'mid' })
     expect(by(run(t, 'hope.add', { text: '看鯨魚', level: 'must' })).hopes!.tone).toBe('bad')
   })
 })
@@ -323,7 +325,60 @@ describe('習慣和節慶', () => {
     expect(festivalOf(run(t, 'stops.set', { stops: [{ place: 'japan', name: '沖繩', nights: 5 }] }))).toBeNull()
     // 平溪只有兩天放天燈，中間那幾天不算
     const p = run(run(run(createTrip({}, P), 'trip.setBasics', { days: 2 }), 'place.choose', { place: 'taiwan' }), 'trip.setStart', { start: '2027-02-20' })
-    expect(festivalOf(p)?.id).toBe('pingxi'); expect(festivalOf(run(p, 'trip.setStart', { start: '2027-02-22' }))).toBeNull()
+    expect(festivalOf(p)?.id).toBe('pingxi'); expect(festivalOf(run(p, 'trip.setStart', { start: '2027-02-22' }))?.id).not.toBe('pingxi')
     for (const f of FESTIVALS) expect(festivalCard(f).abroad).toBe(f.place !== 'taiwan')
+  })
+})
+
+describe('選了最想要，地方跟著篩', () => {
+  const ask = (wishes: Wish[], x: Partial<Trip> = {}) => compare({ ...createTrip({}, P), wishes, ...x })
+  const by = (l: ReturnType<typeof compare>, m: string) => l.filter((c) => c.match === m).map((c) => c.place.id)
+  it('滑雪沒有泰國，月份不對也不算', () => {
+    const l = ask(['snow']); expect(by(l, 'none')).toContain('thailand'); expect(by(l, 'all')).toContain('japan')
+    expect(l.findIndex((c) => c.match !== 'all')).toBe(by(l, 'all').length)
+    expect(by(ask(['snow'], { month: 7 }), 'all')).toEqual([]); expect(by(ask(['snow'], { month: 7, start: '2027-01-20' }), 'all')).toContain('korea')
+  })
+  it('少一樣的寫清楚少什麼；全都不合，說放寬哪一樣', () => {
+    expect(ask(['snow', 'sea']).find((c) => c.place.id === 'switzerland')).toMatchObject({ match: 'some', warn: expect.arrayContaining(['內陸，沒有海']) })
+    const t = { ...createTrip({}, P), wishes: ['snow', 'sea'] as Wish[], month: 7 }
+    expect(execute(t, 'places.relax', {}, P).result).toEqual([expect.objectContaining({ wish: 'snow' })])
+  })
+  it('為什麼選自己記下來', () => {
+    const t = run(run(createTrip({}, P), 'trip.setBasics', { wishes: ['snow'] }), 'place.choose', { place: 'japan' })
+    expect(t.decisions[0]!.reason).toMatch(/看雪滑雪，飛 3 小時起，約/)
+  })
+})
+describe('一起編、再定案', () => {
+  const full = playExample('osaka', P), me = full.members[1]!
+  const C: Ctx = { ...P, actor: { id: me.id, name: me.name, role: 'companion' } }
+  const go = (t: Trip, name: string, input: unknown, c = C) => execute(t, name, input, c).trip
+  it('大家都能改；定案後只有開團的人能改，討論照常', () => {
+    const t = go(full, 'day.update', { id: full.plan[0]!.id, title: '慢慢來' }); expect(t.log.at(-1)).toMatchObject({ who: me.id, role: 'companion' })
+    expect(code(() => go(t, 'trip.settle', { done: true }))).toBe('forbidden'); expect(code(() => go(t, 'trip.setBasics', { elder: 0 }))).toBe('forbidden')
+    const s = run(t, 'trip.settle', { done: true })
+    expect(code(() => go(s, 'day.update', { id: full.plan[0]!.id, title: 'x' }))).not.toBe('ok')
+    expect(code(() => go(s, 'proposal.add', { text: '還是想改' }))).toBe('ok')
+    expect(code(() => go(run(s, 'trip.settle', { done: false }), 'day.update', { id: full.plan[0]!.id, title: 'x' }))).toBe('ok')
+  })
+  it('家人只能復原自己的；中間別人改過同一處，不蓋掉', () => {
+    const d = full.plan[0]!.id, a = go(full, 'day.update', { id: d, title: '家人改的' }), id = a.log.at(-1)!.id, b = run(a, 'trip.rename', { name: '新名字' })
+    expect(code(() => go(b, 'trip.undo', { id: b.log.at(-1)!.id }))).toBe('forbidden')
+    const back = go(b, 'trip.undo', {}); expect([back.plan[0]!.title, back.name]).toEqual([full.plan[0]!.title, '新名字'])
+    expect(code(() => go(run(b, 'day.update', { id: d, title: '我又改' }), 'trip.undo', { id }))).toBe('blocked')
+  })
+  it('整趟回到某個時候：說得出會還原誰的，能再復原；家人不能做', () => {
+    const at = full.log.at(-1)!.id, t = run(go(full, 'trip.rename', { name: 'A' }), 'trip.setStart', { start: '2027-09-09' })
+    expect(restoreCost(t, at).map((x) => x.n)).toEqual([1, 1])
+    expect(code(() => go(t, 'trip.restore', { to: at, version: t.version }))).toBe('forbidden'); expect(code(() => run(t, 'trip.restore', { to: at, version: 1 }))).toBe('stale')
+    const r = run(t, 'trip.restore', { to: at, version: t.version }); expect(strip(r)).toEqual(strip(full)); expect(strip(run(r, 'trip.undo'))).toEqual(strip(t))
+  })
+  it('長輩小孩先猜需求並標明；點過就不算猜；過敏用藥不猜', () => {
+    let t = run(createTrip({}, P), 'trip.setBasics', { adult: 1, elder: 1, kid: 1 }); const e = t.members[1]!
+    expect(e).toMatchObject({ needs: ['走不久'], guessed: ['走不久'] }); expect(t.members.flatMap((m) => m.guessed ?? [])).not.toContain('會過敏')
+    t = run(run(t, 'member.update', { member: e.id, needs: [] }), 'member.update', { member: e.id, needs: ['走不久'] }); expect(t.members[1]!.guessed).toBeUndefined()
+  })
+  it('小孩的花費可以調，調回預設就和原本一樣', () => {
+    const t = run(createTrip({}, P), 'trip.setBasics', { adult: 2, kid: 2 }), x = run(run(t, 'place.choose', { place: 'japan' }), 'cost.kid', { key: 'food', share: 0 })
+    const y = run(x, 'cost.kid', { key: 'food', share: null }); expect(x.costs.food!.range[1]).toBeLessThan(y.costs.food!.range[1]); expect(y.kidShare).toEqual({})
   })
 })

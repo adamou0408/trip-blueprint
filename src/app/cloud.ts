@@ -2,10 +2,10 @@ import type { Call } from '../core/actions'
 import type { Trip } from '../core/types'
 
 /** 先改畫面，再依序送到伺服器；沒網路時排隊，連上後補送。 */
-export type Pending = { name: string; input: unknown; seed: string } | { calls: Call[]; version: number; seed: string }
+export type Pending = { name: string; input: unknown; seed: string; seen?: string } | { calls: Call[]; version: number; seed: string }
 /** as：用家人的連結打開時，是哪一位 */
 interface Link { token: string; pending: Pending[]; as?: string }
-interface Hooks { ready(open: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void }
+interface Hooks { version(id: string): number; ready(open: boolean): void; waiting(n: number): void; refused(text: string): void; merge(server: Trip, pending: Pending[]): void }
 export class Refused extends Error { constructor(public status: number, message: string) { super(message) } }
 
 const KEY = 'trip-blueprint:cloud'
@@ -77,6 +77,7 @@ async function flush(id: string, refresh = false) {
   const l = box.links[id]
   if (!l || busy.has(id)) return
   busy.add(id)
+  let force = false
   try {
     let latest: Trip | undefined
     while (l.pending[0]) {
@@ -84,11 +85,11 @@ async function flush(id: string, refresh = false) {
       catch (e) {
         if (!(e instanceof Refused)) throw e
         // 伺服器不接受：拿掉這一個，畫面回到伺服器的樣子
-        hooks?.refused(e.message); refresh = true
+        hooks?.refused(e.message); refresh = force = true
       }
       l.pending.shift(); keep()
     }
-    if (refresh) latest = (await api('GET', `/trips/${id}`, { headers: auth(l) })).trip
+    if (refresh) latest = (await api('GET', `/trips/${id}${latest || force ? '' : `?have=${hooks?.version(id) ?? 0}`}`, { headers: auth(l) })).trip ?? latest
     if (latest && box.links[id]) hooks?.merge(latest, l.pending)
     wait = 2000
   } catch (e) {

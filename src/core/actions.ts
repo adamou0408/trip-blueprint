@@ -1,16 +1,18 @@
 import { z } from 'zod'
 import { diff, revert } from './diff'
-import { compare, estimate, legsOf } from './estimate'
+import { compare, estimate, legsOf, relax } from './estimate'
 import { DUTY, mineOf } from './duty'
 import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn } from './hopes'
 import { PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
 import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
 import { nowOf, weatherOf } from './road'
+import { CARE, CARE_DEFAULT } from './cares'
+import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
-import { checksFor, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
-import type { Change, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
+import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
+import type { Age, Care, Change, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
  * 功能清單：畫面按鈕和 AI 都只能透過這裡讀寫行程。
@@ -29,12 +31,17 @@ interface Action<S extends z.ZodType = z.ZodType> {
   level: Level
   roles: Role[]
   input: S
+  /** 定案後大家還能做的事：回覆、討論、許願、打勾、旅途中做完 */
+  always?: true
+  /** 整份換掉的欄位；別人剛改過同一欄，就請人先看一下，不直接蓋掉 */
+  whole?: (input: z.output<S>) => (keyof Trip)[]
   /** 直接修改傳入的副本；回傳給人看的一句話，或查詢結果 */
   run(trip: Trip, input: z.output<S>, ctx: Ctx): unknown
 }
 const def = <S extends z.ZodType>(a: Action<S>) => a as unknown as Action
 
 const P: Role[] = ['planner']
+/** 一起去的人都能編 */
 const PC: Role[] = ['planner', 'companion']
 const ALL: Role[] = ['planner', 'companion', 'viewer']
 
@@ -45,7 +52,8 @@ const money = z.number().min(0).max(100_000_000)
 const date = z.union([z.literal(''), z.iso.date()])
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const station = z.enum(OPEN_STATIONS as [StationId, ...StationId[]])
-const costKey = z.enum(['move', 'stay', 'food', 'ticket', 'other'])
+const costKey = z.enum(['food', 'wear', 'stay', 'move', 'ticket', 'other'])
+const care = z.enum(Object.keys(CARE) as [Care, ...Care[]])
 const costs = z.partialRecord(costKey, money)
 const wish = z.enum(['food', 'city', 'culture', 'nature', 'sea', 'snow', 'park', 'animal', 'spa'])
 const placeId = z.enum(PLACES.map((p) => p.id) as [string, ...string[]])
@@ -56,7 +64,7 @@ const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
 }
 const STATUS_NAME = { estimate: '估計', checked: '已查價', booked: '已訂', actual: '實際' }
-export const COST_NAME = { move: '交通', stay: '住宿', food: '吃飯', ticket: '門票', other: '其他' }
+export { COST_NAME } from './words'
 export const AGE_NAME = { adult: '大人', elder: '長輩', kid: '小孩' }
 
 function find<T extends { id: string }>(list: T[], id: string, what: string): T {
@@ -71,7 +79,7 @@ function touch(trip: Trip, from: StationId) {
 }
 /** 還沒查價的項目依最新條件重算；查過或訂好的不動。 */
 function reestimate(trip: Trip) {
-  const est = trip.stops.length ? estimate(legsOf(trip), trip.members) : null
+  const est = trip.stops.length ? estimate(legsOf(trip), trip.members, trip.kidShare) : null
   for (const k of costKey.options) {
     if (trip.costs[k] && trip.costs[k].status !== 'estimate') continue
     const r = est?.[k]
@@ -79,15 +87,27 @@ function reestimate(trip: Trip) {
     else delete trip.costs[k]
   }
 }
+/** 長輩和小孩常見的需求先猜一個，畫面會標明是猜的。過敏和用藥不猜。 */
+const GUESS: Record<Age, { needs: string[]; guessed?: string[] }> = { adult: { needs: [] }, elder: { needs: ['走不久'], guessed: ['走不久'] }, kid: { needs: ['要午睡'], guessed: ['要午睡'] } }
 function resize(trip: Trip, want: { adult: number; elder: number; kid: number }, ctx: Ctx) {
+  // 拿掉一個人，他的連結也會失效，所以只有開團的人能做
+  if (ctx.actor.role !== 'planner' && (['adult', 'elder', 'kid'] as const).some((a) => want[a] < trip.members.filter((m) => m.age === a).length)) throw new ActionError('forbidden', '拿掉旅伴要請開團的人')
   const next: Member[] = []
   for (const age of ['adult', 'elder', 'kid'] as const) {
     const have = trip.members.filter((m) => m.age === age)
-    for (let i = 0; i < want[age]; i++) next.push(have[i] ?? { id: ctx.newId(), name: `${AGE_NAME[age]} ${i + 1}`, age, needs: [] })
+    for (let i = 0; i < want[age]; i++) next.push(have[i] ?? { id: ctx.newId(), name: `${AGE_NAME[age]} ${i + 1}`, age, ...GUESS[age] })
   }
   trip.members = next
   const ids = new Set(next.map((m) => m.id))
-  for (const m of [trip.votes, trip.invited, trip.replies]) for (const k of Object.keys(m)) if (!ids.has(k)) delete m[k]
+  for (const m of [trip.votes, trip.invited, trip.replies, trip.cares]) for (const k of Object.keys(m)) if (!ids.has(k)) delete m[k]
+}
+const whoami = (t: Trip, ctx: Ctx): Member => t.members.find((m) => m.id === ctx.actor.id) ?? t.members[0]!
+export const caresOf = (t: Trip, member: string): Care[] => t.cares[member] ?? CARE_DEFAULT
+/** 討論針對的東西叫什麼；已經拿掉就是 null。 */
+export function topicOf(t: Trip, id: string): string | null {
+  const d = t.plan.findIndex((x) => x.id === id)
+  if (d >= 0) return `第 ${d + 1} 天`
+  return t.plan.flatMap((x) => x.items).find((x) => x.id === id)?.title ?? t.spots.find((x) => x.id === id)?.name ?? PLACES.find((p) => p.id === id)?.name ?? null
 }
 /** 家人只能替自己回答；沒指定就是自己。 */
 function self(t: Trip, id: string | undefined, ctx: Ctx): Member {
@@ -140,19 +160,26 @@ export const ACTIONS: Record<string, Action> = {
   'trip.weather': def({ title: '某一天的天氣（模擬）', level: 'read', roles: ALL, input: z.object({ day: z.number().int().min(1).max(60) }), run: (t, i) => weatherOf(t, i.day) }),
   'places.compare': def({
     title: '比較去哪裡', level: 'read', roles: ALL, input: z.object({ budget: money.nullable().default(null) }),
-    run: (t, i) => compare(t.members, t.days, t.wishes, i.budget ?? t.cap),
+    run(t, i, ctx) {
+      const ask = { ...t, cap: i.budget ?? t.cap }, me = whoami(t, ctx), mine = caresOf(t, me.id)
+      // 別人在意、我沒在意的，也帶出來，討論時才不會漏
+      const others = t.members.filter((m) => m.id !== me.id && t.cares[m.id]).map((m) => ({ name: m.name, list: new Map(compare(ask, t.cares[m.id]!.filter((c) => !mine.includes(c))).map((c) => [c.place.id, c.flags])) }))
+      return compare(ask, mine).map((c) => ({ ...c, theirs: others.flatMap((o) => o.list.get(c.place.id)!.map((f) => ({ name: o.name, ...f }))) }))
+    },
   }),
+
+  'places.relax': def({ title: '沒有全部符合的，要放寬哪一樣', level: 'read', roles: ALL, input: none, run: (t) => relax(t) }),
 
   'hope.list': def({ title: '許願和參考來源，排進去了沒', level: 'read', roles: PC, input: none, run: (t) => hopeList(t) }),
   'plan.unplaced': def({ title: '還有什麼沒排進行程', level: 'read', roles: PC, input: none, run: (t) => unplaced(t) }),
 
   // ── 許願和參考 ──
   'hope.add': def({
-    title: '許願或加參考來源', level: 'write', roles: PC,
+    title: '許願或加參考來源', always: true, level: 'write', roles: PC,
     input: z.object({ text: text(2000).default(''), shot: z.string().regex(/^[\w-]{0,40}$/).default(''), level: level.default('want') }),
     run(t, i, ctx) {
       if (!i.text && !i.shot) throw new ActionError('invalid', '先說一句話、貼連結或放截圖')
-      if (i.level === 'must' && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '「一定要」由規劃者決定')
+      if (i.level === 'must' && t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，先放「想要」')
       if (t.hopes.length >= 200) throw new ActionError('invalid', '最多 200 個，先整理一下')
       const url = urlIn(i.text)
       t.hopes.push({ id: ctx.newId(), kind: i.shot ? 'shot' : url ? 'link' : 'hint', text: i.text, url, shot: i.shot, level: i.level, by: ctx.actor.name, at: ctx.now(), done: false })
@@ -161,7 +188,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'hope.update': def({
-    title: '改許願的重要程度', level: 'write', roles: P, input: z.object({ id: z.string(), text: text(2000).optional(), level: level.optional(), done: z.boolean().optional() }),
+    title: '改許願的重要程度', level: 'write', roles: PC, input: z.object({ id: z.string(), text: text(2000).optional(), level: level.optional(), done: z.boolean().optional() }),
     run(t, { id, ...i }) {
       const h = find(t.hopes, id, '願望')
       if (i.text === '' && !h.shot) throw new ActionError('invalid', '內容不能空白')
@@ -172,7 +199,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'hope.pick': def({
-    title: '從參考來源挑出景點', level: 'write', roles: P, input: z.object({ id: z.string(), name, type: z.enum(['sight', 'food']).default('sight') }),
+    title: '從參考來源挑出景點', level: 'write', roles: PC, input: z.object({ id: z.string(), name, type: z.enum(['sight', 'food']).default('sight') }),
     run(t, i, ctx) {
       const h = find(t.hopes, i.id, '願望')
       if (t.spots.some((s) => s.name === i.name)) throw new ActionError('invalid', `${i.name}已經在清單裡`)
@@ -182,14 +209,14 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'hope.remove': def({
-    title: '拿掉願望', level: 'write', roles: P, input: z.object({ id: z.string() }),
+    title: '拿掉願望', level: 'write', roles: PC, input: z.object({ id: z.string() }),
     run(t, i) { const h = find(t.hopes, i.id, '願望'); t.hopes = t.hopes.filter((x) => x !== h); return `拿掉：${hopeTitle(h)}` },
   }),
 
   // ── 挑國家 ──
   'trip.setBasics': def({
-    title: '誰去、幾天、想要什麼', level: 'write', roles: P,
-    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wishes: z.array(wish).max(3) }).partial(),
+    title: '誰去、幾天、想要什麼', level: 'write', roles: PC, whole: (i) => (i.wishes ? ['wishes'] : []),
+    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wishes: z.array(wish).max(3), month: z.number().int().min(1).max(12).nullable() }).partial(),
     run(t, i, ctx) {
       const have = { adult: 0, elder: 0, kid: 0 }
       for (const m of t.members) have[m.age]++
@@ -203,12 +230,23 @@ export const ACTIONS: Record<string, Action> = {
         if (last) last.nights = Math.max(0, i.days - 1 - t.stops.slice(0, -1).reduce((n, s) => n + s.nights, 0))
       }
       if (i.wishes) t.wishes = [...new Set(i.wishes)]
+      if (i.month !== undefined) t.month = i.month
       suggestGroups(t); reestimate(t); touch(t, 'pick')
       return `${t.members.length} 人、${t.days} 天`
     },
   }),
+  'trip.setCares': def({
+    title: '我在意什麼、最多飛多久', level: 'write', roles: PC, input: z.object({ cares: z.array(care).max(7).nullable(), maxHours: z.number().min(0).max(40).nullable() }).partial(),
+    run(t, i, ctx) {
+      const me = whoami(t, ctx)
+      if (i.cares === null) delete t.cares[me.id]
+      if (i.cares) t.cares[me.id] = [...new Set(i.cares)]
+      if (i.maxHours !== undefined) t.maxHours = i.maxHours
+      return [i.cares === null ? '黃燈回到預設' : i.cares && `${me.name}在意：${i.cares.map((c) => CARE[c].name).join('、') || '都不提醒'}`, i.maxHours !== undefined && (i.maxHours === null ? '飛多久都可以' : i.maxHours ? `最多飛 ${i.maxHours} 小時` : '不想飛')].filter(Boolean).join('，') || '沒有改'
+    },
+  }),
   'place.shortlist': def({
-    title: '留下候選', level: 'write', roles: P, input: z.object({ places: z.array(placeId).max(3) }),
+    title: '留下候選', level: 'write', roles: PC, whole: () => ['shortlist'], input: z.object({ places: z.array(placeId).max(3) }),
     run(t, i) {
       t.shortlist = [...new Set(i.places)]
       for (const [m, p] of Object.entries(t.votes)) if (!t.shortlist.includes(p)) delete t.votes[m]
@@ -226,13 +264,13 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'place.choose': def({
-    title: '決定去哪裡', level: 'write', roles: P, input: z.object({ place: placeId, reason: text().default('') }),
+    title: '決定去哪裡', level: 'write', roles: PC, input: z.object({ place: placeId, reason: text().default('') }),
     run(t, i, ctx) {
       const p = placeOf(i.place)
       t.stops = [{ id: ctx.newId(), place: p.id, name: p.name, nights: Math.max(0, t.days - 1) }]
       const rejected = t.shortlist.filter((x) => x !== p.id).map((x) => placeOf(x).name).join('、')
       const votes = Object.values(t.votes).filter((v) => v === p.id).length
-      t.decisions.push({ id: ctx.newId(), station: 'pick', choice: p.name, rejected, reason: i.reason, source: votes ? `${votes} 票，資料查於 ${PLACES_CHECKED_AT}` : `資料查於 ${PLACES_CHECKED_AT}`, at: ctx.now(), by: ctx.actor.name })
+      t.decisions.push({ id: ctx.newId(), station: 'pick', choice: p.name, rejected, reason: i.reason || whyOf(t, p.id), source: votes ? `${votes} 票，資料查於 ${PLACES_CHECKED_AT}` : `資料查於 ${PLACES_CHECKED_AT}`, at: ctx.now(), by: ctx.actor.name })
       suggestGroups(t); reestimate(t); touch(t, 'pick')
       return `去${p.name}`
     },
@@ -240,30 +278,30 @@ export const ACTIONS: Record<string, Action> = {
 
   // ── 同行需求 ──
   'member.update': def({
-    title: '旅伴的稱呼和需求', level: 'write', roles: P, input: z.object({ member: z.string(), name: name.optional(), needs: z.array(name).max(12).optional() }),
+    title: '旅伴的稱呼和需求', level: 'write', roles: PC, input: z.object({ member: z.string(), name: name.optional(), needs: z.array(name).max(12).optional() }),
     run(t, i) {
       const m = find(t.members, i.member, '旅伴')
       if (i.name) m.name = i.name
-      if (i.needs) { m.needs = [...new Set(i.needs)]; touch(t, 'needs') }
+      if (i.needs) { m.needs = [...new Set(i.needs)]; const left = (m.guessed ?? []).filter((x) => m.needs.includes(x)); if (left.length) m.guessed = left; else delete m.guessed; touch(t, 'needs') }
       return `更新${m.name}`
     },
   }),
   'groups.set': def({
-    title: '這趟的狀況', level: 'write', roles: P, input: z.object({ groups: z.array(z.string()).max(20) }),
+    title: '這趟的狀況', level: 'write', roles: PC, whole: () => ['groups'], input: z.object({ groups: z.array(z.string()).max(20) }),
     run(t, i) {
       const all = templateOf(t.template).groups
       if (i.groups.some((g) => !all.some((x) => x.id === g))) throw new ActionError('invalid', '沒有這個檢查組')
       t.groups = all.map((g) => g.id).filter((g) => i.groups.includes(g))
       // 多了沒做過的檢查，已確認的站要再看一次
-      for (const s of STATIONS) if (t.steps[s].status === 'done' && mustOpen(t, s).length) t.steps[s] = { status: 'recheck' }
+      if (t.steps.ready.status === 'done' && blockers(t, 'ready').length) t.steps.ready = { status: 'recheck' }
       return `檢查組：${all.filter((g) => t.groups.includes(g.id)).map((g) => g.name).join('、') || '無'}`
     },
   }),
 
   // ── 日期與路線 ──
-  'trip.setStart': def({ title: '出發日', level: 'write', roles: P, input: z.object({ start: date }), run(t, i) { t.start = i.start; touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
+  'trip.setStart': def({ title: '出發日', level: 'write', roles: PC, input: z.object({ start: date }), run(t, i) { t.start = i.start; touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
   'stops.set': def({
-    title: '住哪裡、各幾晚', level: 'write', roles: P,
+    title: '住哪裡、各幾晚', level: 'write', roles: PC, whole: () => ['stops', 'days'],
     input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60) })).min(1).max(20) }),
     run(t, i, ctx) {
       t.stops = i.stops.map((s) => ({ ...s, id: s.id ?? ctx.newId() }))
@@ -272,11 +310,11 @@ export const ACTIONS: Record<string, Action> = {
       return t.stops.map((s) => `${s.name} ${s.nights} 晚`).join('、')
     },
   }),
-  'cap.set': def({ title: '預算上限', level: 'write', roles: P, input: z.object({ cap: money.nullable() }), run(t, i) { t.cap = i.cap; return i.cap === null ? '不設上限' : `上限 ${i.cap.toLocaleString('en-US')} 元` } }),
+  'cap.set': def({ title: '預算上限', level: 'write', roles: PC, input: z.object({ cap: money.nullable() }), run(t, i) { t.cap = i.cap; return i.cap === null ? '不設上限' : `上限 ${i.cap.toLocaleString('en-US')} 元` } }),
 
   // ── 交通與住宿 ──
   'cost.set': def({
-    title: '記下金額', level: 'write', roles: P,
+    title: '記下金額', level: 'write', roles: PC,
     input: z.object({ key: costKey, low: money, high: money.optional(), status: z.enum(['checked', 'booked', 'actual']), source: text(500).default('') }),
     run(t, i, ctx) {
       const high = i.high ?? i.low
@@ -286,28 +324,32 @@ export const ACTIONS: Record<string, Action> = {
       return `${COST_NAME[i.key]}${STATUS_NAME[i.status]} ${i.low.toLocaleString('en-US')}${high > i.low ? `–${high.toLocaleString('en-US')}` : ''} 元`
     },
   }),
+  'cost.kid': def({
+    title: '小孩怎麼算', level: 'write', roles: PC, input: z.object({ key: costKey, share: z.number().min(0).max(1).nullable() }),
+    run(t, i) { if (i.share === null) delete t.kidShare[i.key]; else t.kidShare[i.key] = i.share; reestimate(t); return `小孩的${COST_NAME[i.key]}${i.share === null ? '回到預設' : i.share === 0 ? '不算' : i.share === 1 ? '和大人一樣' : `算大人的 ${Math.round(i.share * 100)}%`}` },
+  }),
   'deadline.add': def({
-    title: '加一個期限', level: 'write', roles: P, input: z.object({ title: name, date: z.iso.date(), ifMissed: text().default('') }),
+    title: '加一個期限', level: 'write', roles: PC, input: z.object({ title: name, date: z.iso.date(), ifMissed: text().default('') }),
     run(t, i, ctx) { t.deadlines.push({ id: ctx.newId(), ...i }); t.deadlines.sort((a, b) => a.date.localeCompare(b.date)); return `期限：${i.title}` },
   }),
-  'deadline.remove': def({ title: '拿掉期限', level: 'write', roles: P, input: z.object({ id: z.string() }), run(t, i) { const d = find(t.deadlines, i.id, '期限'); t.deadlines = t.deadlines.filter((x) => x !== d); return `拿掉期限：${d.title}` } }),
+  'deadline.remove': def({ title: '拿掉期限', level: 'write', roles: PC, input: z.object({ id: z.string() }), run(t, i) { const d = find(t.deadlines, i.id, '期限'); t.deadlines = t.deadlines.filter((x) => x !== d); return `拿掉期限：${d.title}` } }),
 
   // ── 景點取捨 ──
   'spot.add': def({
-    title: '加景點或餐廳', level: 'write', roles: P,
+    title: '加景點或餐廳', level: 'write', roles: PC,
     input: z.object({ name, type: z.enum(['sight', 'food']).default('sight'), kind: z.enum(['must', 'maybe']).default('maybe'), rain: z.boolean().default(false), note: text().default('') }),
     run(t, i, ctx) { t.spots.push({ id: ctx.newId(), ...i }); touch(t, 'sights'); return `加入${i.name}` },
   }),
   'spot.update': def({
-    title: '改景點或餐廳', level: 'write', roles: P,
+    title: '改景點或餐廳', level: 'write', roles: PC,
     input: z.object({ id: z.string(), kind: z.enum(['must', 'maybe']).optional(), rain: z.boolean().optional(), note: text().optional() }),
     run(t, { id, ...i }) { const s = find(t.spots, id, '景點'); Object.assign(s, i); touch(t, 'sights'); return `更新${s.name}` },
   }),
-  'spot.remove': def({ title: '拿掉景點或餐廳', level: 'write', roles: P, input: z.object({ id: z.string() }), run(t, i) { const s = find(t.spots, i.id, '景點'); t.spots = t.spots.filter((x) => x !== s); touch(t, 'sights'); return `拿掉${s.name}` } }),
+  'spot.remove': def({ title: '拿掉景點或餐廳', level: 'write', roles: PC, input: z.object({ id: z.string() }), run(t, i) { const s = find(t.spots, i.id, '景點'); t.spots = t.spots.filter((x) => x !== s); touch(t, 'sights'); return `拿掉${s.name}` } }),
 
   // ── 每日行程 ──
   'plan.scaffold': def({
-    title: '先排一版', level: 'write', roles: P, input: none,
+    title: '先排一版', level: 'write', roles: PC, input: none,
     run(t, _i, ctx) {
       const missing = t.days - t.plan.length
       if (missing <= 0) throw new ActionError('invalid', '每一天都有了')
@@ -317,15 +359,15 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'day.add': def({
-    title: '加一天', level: 'write', roles: P, input: z.object({ kind: dayKind, title: name, note: text().default(''), cost: costs.default({}) }),
+    title: '加一天', level: 'write', roles: PC, input: z.object({ kind: dayKind, title: name, note: text().default(''), cost: costs.default({}) }),
     run(t, i, ctx) { if (t.plan.length >= 60) throw new ActionError('invalid', '最多 60 天'); t.plan.push({ id: ctx.newId(), ...i, items: [] }); touch(t, 'daily'); return `第 ${t.plan.length} 天：${i.title}` },
   }),
   'day.update': def({
-    title: '改這一天', level: 'write', roles: P, input: z.object({ id: z.string(), kind: dayKind.optional(), title: name.optional(), note: text().optional(), cost: costs.optional() }),
+    title: '改這一天', level: 'write', roles: PC, input: z.object({ id: z.string(), kind: dayKind.optional(), title: name.optional(), note: text().optional(), cost: costs.optional() }),
     run(t, { id, ...i }) { const d = dayAt(t, id); Object.assign(d, i); touch(t, 'daily'); return `更新：${d.title}` },
   }),
   'day.swap': def({
-    title: '兩天對調', level: 'write', roles: P, input: z.object({ a: z.string(), b: z.string() }),
+    title: '兩天對調', level: 'write', roles: PC, input: z.object({ a: z.string(), b: z.string() }),
     run(t, i) {
       const a = t.plan.indexOf(dayAt(t, i.a)), b = t.plan.indexOf(dayAt(t, i.b))
       ;[t.plan[a], t.plan[b]] = [t.plan[b]!, t.plan[a]!]
@@ -334,11 +376,11 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'day.remove': def({
-    title: '拿掉這一天', level: 'write', roles: P, input: z.object({ id: z.string() }),
+    title: '拿掉這一天', level: 'write', roles: PC, input: z.object({ id: z.string() }),
     run(t, i) { const d = dayAt(t, i.id); d.items.forEach((x) => clearItemChecks(t, x.id)); t.plan = t.plan.filter((x) => x !== d); touch(t, 'daily'); return `拿掉：${d.title}` },
   }),
   'item.add': def({
-    title: '加一件事', level: 'write', roles: P,
+    title: '加一件事', level: 'write', roles: PC,
     input: z.object({ day: z.string(), ...itemFields }).partial({ why: true, cost: true, prep: true, onDay: true, backup: true, fixed: true }),
     run(t, { day, ...i }, ctx) {
       const d = dayAt(t, day)
@@ -349,7 +391,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'item.update': def({
-    title: '改一件事', level: 'write', roles: P, input: z.object(itemFields).partial().extend({ id: z.string() }),
+    title: '改一件事', level: 'write', roles: PC, input: z.object(itemFields).partial().extend({ id: z.string() }),
     run(t, { id, ...i }) {
       const { day, item } = itemAt(t, id)
       if (i.prep && i.prep.join('\n') !== item.prep.join('\n')) clearItemChecks(t, id)
@@ -357,8 +399,17 @@ export const ACTIONS: Record<string, Action> = {
       return `更新：${item.title}`
     },
   }),
+  'item.move': def({
+    title: '搬到另一天', level: 'write', roles: PC, input: z.object({ id: z.string(), day: z.string() }),
+    run(t, i) {
+      const { day, item } = itemAt(t, i.id), to = dayAt(t, i.day)
+      if (to.items.length >= 40) throw new ActionError('invalid', '一天最多 40 件事')
+      day.items = day.items.filter((x) => x !== item); to.items.push(item); to.items.sort(byTime); touch(t, 'daily')
+      return `${item.title}搬到第 ${t.plan.indexOf(to) + 1} 天`
+    },
+  }),
   'item.useBackup': def({
-    title: '換成備案', level: 'write', roles: P, input: z.object({ id: z.string() }),
+    title: '換成備案', level: 'write', roles: PC, input: z.object({ id: z.string() }),
     run(t, i) {
       const { item } = itemAt(t, i.id)
       if (item.fixed) throw new ActionError('blocked', '這件事已訂，先解除鎖定')
@@ -372,24 +423,24 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'item.remove': def({
-    title: '拿掉一件事', level: 'write', roles: P, input: z.object({ id: z.string() }),
+    title: '拿掉一件事', level: 'write', roles: PC, input: z.object({ id: z.string() }),
     run(t, i) { const { day, item } = itemAt(t, i.id); clearItemChecks(t, item.id); day.items = day.items.filter((x) => x !== item); touch(t, 'daily'); return `拿掉：${item.title}` },
   }),
 
   // ── 確認、決定、提案 ──
   'check.set': def({
-    title: '打勾', level: 'write', roles: PC, input: z.object({ id: z.string(), done: z.boolean() }),
+    title: '打勾', always: true, level: 'write', roles: PC, input: z.object({ id: z.string(), done: z.boolean() }),
     run(t, i, ctx) {
       const all = [...STATIONS.flatMap((s) => checksFor(t, s).map((c) => ({ ...c, s }))), ...prepChecks(t).map((c) => ({ ...c, s: 'ready' as StationId }))]
       const c = all.find((x) => x.id === i.id)
       if (!c) throw new ActionError('invalid', '找不到這個檢查項目')
       if (i.done) t.checks[i.id] = { by: ctx.actor.name, at: ctx.now() }
-      else { delete t.checks[i.id]; if (t.steps[c.s].status === 'done') t.steps[c.s] = { status: 'recheck' } }
+      else { delete t.checks[i.id]; if (t.steps.ready.status === 'done' && isMust(c)) t.steps.ready = { status: 'recheck' } }
       return `${i.done ? '完成' : '取消'}：${c.text}`
     },
   }),
   'station.confirm': def({
-    title: '確認這一站', level: 'write', roles: PC, input: z.object({ station }),
+    title: '這一步好了', level: 'write', roles: PC, input: z.object({ station }),
     run(t, i, ctx) {
       const why = blockers(t, i.station)
       if (why.length) throw new ActionError('blocked', why.join('、'))
@@ -398,7 +449,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'station.skip': def({
-    title: '先略過，之後再確認', level: 'write', roles: P, input: z.object({ station }),
+    title: '先略過，之後再確認', level: 'write', roles: PC, input: z.object({ station }),
     run(t, i, ctx) {
       if (i.station === 'ready') throw new ActionError('blocked', '出門前確認不能略過')
       if (i.station === 'pick' && !t.stops.length) throw new ActionError('blocked', '先選一個地方')
@@ -407,25 +458,79 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'decision.add': def({
-    title: '記一個決定', level: 'write', roles: P, input: z.object({ station, choice: name, rejected: text().default(''), reason: text().default(''), source: text(500).default('') }),
+    title: '記一個決定', level: 'write', roles: PC, input: z.object({ station, choice: name, rejected: text().default(''), reason: text().default(''), source: text(500).default('') }),
     run(t, i, ctx) { t.decisions.push({ id: ctx.newId(), ...i, at: ctx.now(), by: ctx.actor.name }); return `決定：${i.choice}` },
   }),
   'proposal.add': def({
-    title: '提議', level: 'write', roles: PC, input: z.object({ text: text(300).min(1) }),
-    run(t, i, ctx) { t.proposals.push({ id: ctx.newId(), by: ctx.actor.name, text: i.text, at: ctx.now(), status: 'open' }); return `提議：${i.text}` },
+    title: '提議', always: true, level: 'write', roles: PC, input: z.object({ text: text(300).min(1), on: z.string().max(60).optional() }),
+    run(t, i, ctx) {
+      const what = i.on && topicOf(t, i.on)
+      if (i.on && !what) throw new ActionError('invalid', '這一項已經不在了')
+      if (t.proposals.length >= 200) throw new ActionError('invalid', '討論太多了，先整理一下')
+      t.proposals.push({ id: ctx.newId(), by: ctx.actor.name, text: i.text, at: ctx.now(), status: 'open', ...(i.on ? { on: i.on } : {}), votes: {}, says: [] })
+      return `提議${what ? `（${what}）` : ''}：${i.text}`
+    },
+  }),
+  'proposal.vote': def({
+    title: '贊成或反對提議', always: true, level: 'write', roles: PC, input: z.object({ id: z.string(), ok: z.boolean().nullable() }),
+    run(t, i, ctx) {
+      const p = find(t.proposals, i.id, '提議'), me = whoami(t, ctx)
+      p.votes ??= {}
+      if (i.ok === null) delete p.votes[me.id]; else p.votes[me.id] = i.ok
+      return `${me.name}${i.ok === null ? '收回意見' : i.ok ? '贊成' : '反對'}：${p.text}`
+    },
+  }),
+  'proposal.say': def({
+    title: '接著討論', always: true, level: 'write', roles: PC, input: z.object({ id: z.string(), text: text(300).min(1) }),
+    run(t, i, ctx) {
+      const p = find(t.proposals, i.id, '提議')
+      p.says ??= []
+      if (p.says.length >= 100) throw new ActionError('invalid', '這則討論太長了，開一個新的')
+      p.says.push({ by: ctx.actor.name, text: i.text, at: ctx.now() })
+      return `${p.text.slice(0, 20)}：${i.text}`
+    },
   }),
   'proposal.answer': def({
-    title: '回覆提議', level: 'write', roles: P, input: z.object({ id: z.string(), accept: z.boolean() }),
+    title: '回覆提議', level: 'write', roles: PC, input: z.object({ id: z.string(), accept: z.boolean() }),
     run(t, i) { const p = find(t.proposals, i.id, '提議'); p.status = i.accept ? 'accepted' : 'declined'; return `${i.accept ? '採用' : '不採用'}：${p.text}` },
   }),
-  'trip.rename': def({ title: '改名稱', level: 'write', roles: P, input: z.object({ name }), run(t, i) { t.name = i.name; return `改名：${i.name}` } }),
+  'trip.rename': def({ title: '改名稱', level: 'write', roles: PC, input: z.object({ name }), run(t, i) { t.name = i.name; return `改名：${i.name}` } }),
+  'trip.settle': def({
+    title: '定案', level: 'write', roles: P, input: z.object({ done: z.boolean() }),
+    run(t, i, ctx) {
+      if (i.done && !t.plan.length) throw new ActionError('blocked', '先排好每天行程')
+      t.settled = i.done ? { by: ctx.actor.name, at: ctx.now() } : null
+      return i.done ? '定案' : '打開，大家可以再改'
+    },
+  }),
   'trip.undo': def({
-    title: '復原上一步', level: 'write', roles: P, input: none,
-    run(t) {
-      const last = lastUndoable(t)
-      if (!last) throw new ActionError('invalid', '沒有可以復原的修改')
-      Object.assign(t, revert(t, last.changes))
-      return `復原：${last.summary}`
+    title: '復原', level: 'write', roles: PC, input: z.object({ id: z.string().optional() }),
+    run(t, i, ctx) {
+      const last = lastUndoable(t), e = undoTarget(t, ctx.actor, i.id)
+      if (!e) throw new ActionError('invalid', i.id ? '這一步已經復原了' : '沒有可以復原的修改')
+      if (ctx.actor.role !== 'planner' && e.who !== ctx.actor.id) throw new ActionError('forbidden', `這一步是${e.by}改的`)
+      if (e === last) Object.assign(t, revert(t, e.changes))
+      else {
+        // 中間別人又改過：不碰同一處就只復原這一步，碰到就說清楚，不蓋掉別人的
+        const later = t.log.slice(t.log.indexOf(e) + 1), hit = (c: Change) => later.find((l) => l.changes.some((x) => overlap(x.path, c.path)))
+        const clash = e.changes.filter((c) => !DERIVED.includes(String(c.path[0]))).map(hit).find(Boolean)
+        if (clash) throw new ActionError('blocked', `之後${clash.by}又改過這裡（${clash.summary.slice(0, 20)}），請直接改`)
+        Object.assign(t, revert(t, e.changes.filter((c) => !hit(c)))); reestimate(t)
+      }
+      return `復原：${e.summary}`
+    },
+  }),
+  'trip.restore': def({
+    title: '整趟回到那個時候', level: 'human', roles: P, input: z.object({ to: z.string(), version: z.number().int() }),
+    run(t, i) {
+      const at = t.log.findIndex((l) => l.id === i.to)
+      if (at < 0) throw new ActionError('invalid', '找不到那個時候')
+      if (t.version !== i.version) throw new ActionError('stale', '剛才又有人改了，看一下再決定')
+      // 邀請不跟著回去，收回的連結不會復活
+      Object.assign(t, revert(t, t.log.slice(at + 1).flatMap((l) => l.changes.filter((c) => c.path[0] !== 'invited'))))
+      const left = new Set(t.members.map((m) => m.id))
+      for (const k of Object.keys(t.invited)) if (!left.has(k)) delete t.invited[k]
+      return `整趟回到「${t.log[at]!.summary.slice(0, 30)}」那時候`
     },
   }),
 
@@ -434,7 +539,7 @@ export const ACTIONS: Record<string, Action> = {
     title: '依分工，我要注意什麼', level: 'read', roles: PC, input: z.object({ member: z.string().optional(), at: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d/) }), run: (t, i, ctx) => mineOf(t, self(t, i.member, ctx).id, i.at),
   }),
   'member.duty': def({
-    title: '誰負責什麼', level: 'write', roles: PC, input: z.object({ member: z.string().optional(), duties: z.array(z.enum(['drive', 'scout', 'follow'])).max(3) }),
+    title: '誰負責什麼', always: true, level: 'write', roles: PC, input: z.object({ member: z.string().optional(), duties: z.array(z.enum(['drive', 'scout', 'follow'])).max(3) }),
     run(t, i, ctx) {
       const m = self(t, i.member, ctx)
       if (i.duties.includes('drive') && m.age === 'kid') throw new ActionError('invalid', '小孩不能開車')
@@ -443,11 +548,11 @@ export const ACTIONS: Record<string, Action> = {
     },
   }),
   'trip.reply': def({
-    title: '看過行程後回覆', level: 'write', roles: PC, input: z.object({ member: z.string().optional(), ok: z.boolean() }),
+    title: '看過行程後回覆', always: true, level: 'write', roles: PC, input: z.object({ member: z.string().optional(), ok: z.boolean() }),
     run(t, i, ctx) { const m = self(t, i.member, ctx); t.replies[m.id] = { ok: i.ok, at: ctx.now(), stale: false }; return `${m.name}：${i.ok ? '可以' : '想調整'}` },
   }),
   'item.mark': def({
-    title: '這件事做完了或跳過', level: 'write', roles: PC, input: z.object({ id: z.string(), state: z.enum(['done', 'skip', 'open']) }),
+    title: '這件事做完了或跳過', always: true, level: 'write', roles: PC, input: z.object({ id: z.string(), state: z.enum(['done', 'skip', 'open']) }),
     run(t, i, ctx) {
       const { item } = itemAt(t, i.id)
       if (i.state === 'open') delete t.progress[item.id]
@@ -475,20 +580,39 @@ export function lastUndoable(t: Trip): LogEntry | undefined {
   const undone = new Set(t.log.map((l) => l.undoes))
   return t.log.findLast((l) => !l.undoes && l.changes.length && !undone.has(l.id))
 }
+/** 為什麼選這裡：照當時選的條件自動記下來。 */
+function whyOf(t: Trip, id: string): string {
+  const c = compare(t).find((x) => x.place.id === id)!, h = c.place.hours
+  return [c.fits.filter((f) => f.ok).map((f) => WISH_WORD[f.wish]).join('、'), h && `飛 ${h[0]} 小時起`, c.range && `約 ${Math.round(c.range[0] / 1e4 * 10) / 10}–${Math.round(c.range[1] / 1e4 * 10) / 10} 萬`].filter(Boolean).join('，')
+}
+/** 這幾欄是系統算出來的，復原時不算衝突。 */
+const DERIVED = ['ranges', 'steps', 'replies', 'costs', 'groups']
+const overlap = (a: Change['path'], b: Change['path']) => a.slice(0, b.length).every((x, i) => x === b[i])
+/** 要復原哪一步：有指定就那一步；家人預設是自己最後改的。 */
+function undoTarget(t: Trip, actor: Actor, id?: string): LogEntry | undefined {
+  const undone = new Set(t.log.map((l) => l.undoes))
+  return t.log.findLast((l) => !l.undoes && l.changes.length && !undone.has(l.id) && (id ? l.id === id : actor.role === 'planner' || l.who === actor.id))
+}
+/** 回到那個時候，會一起還原掉誰的幾個修改。 */
+export function restoreCost(t: Trip, to: string): { by: string; n: number }[] {
+  const n = new Map<string, number>()
+  for (const l of t.log.slice(t.log.findIndex((x) => x.id === to) + 1)) if (l.changes.length) n.set(l.by, (n.get(l.by) ?? 0) + 1)
+  return [...n].map(([by, k]) => ({ by, n: k }))
+}
 /** 這一站還不能確認的原因。 */
 export function blockers(t: Trip, s: StationId): string[] {
   const out: string[] = []
   if (!t.stops.length) out.push('先選一個地方')
-  if (s === 'route' && !t.start) out.push('還沒選出發日')
+  if ((s === 'route' || s === 'ready') && !t.start) out.push('還沒選出發日')
   if ((s === 'daily' || s === 'ready') && t.plan.length !== t.days) out.push(`行程有 ${t.plan.length} 天，旅行是 ${t.days} 天`)
   const wanted = s === 'daily' ? mustLeft(t) : []
   if (wanted[0]) out.push(`「${hopeTitle(wanted[0]).slice(0, 10)}」${wanted.length > 1 ? `等 ${wanted.length} 個` : ''}一定要的還沒排`)
   if (s === 'ready') {
     const left = OPEN_STATIONS.slice(0, -1).filter((x) => !['done', 'skipped'].includes(t.steps[x].status))
-    if (left.length) out.push(`前面還有 ${left.length} 站沒確認`)
+    if (left.length) out.push(`前面還有 ${left.length} 步沒做`)
   }
-  // 出門前把每一站漏了就走不成的事再收一次，略過的站也算
-  const open = (s === 'ready' ? OPEN_STATIONS : [s]).reduce((n, x) => n + mustOpen(t, x).length, 0)
+  // 漏了就走不成的事只在出門前收一次，略過的站也算；規劃途中不用勾
+  const open = s === 'ready' ? OPEN_STATIONS.reduce((n, x) => n + mustOpen(t, x).length, 0) : 0
   if (open) out.push(`還有 ${open} 項沒勾`)
   return out
 }
@@ -496,18 +620,18 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {} })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, cares: t.cares ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
   const t: Trip = {
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
-    members: [], days: 5, wishes: [], start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
+    members: [], days: 5, wishes: [], cares: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
     checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
-  t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
+  t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
   return t
 }
 
@@ -523,12 +647,13 @@ function resolve(call: Call, ctx: Ctx) {
 }
 function apply(trip: Trip, call: Call, ctx: Ctx): { trip: Trip; result: unknown } {
   const { a, input } = resolve(call, ctx)
+  if (a.level === 'write' && trip.settled && !a.always && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
   const draft = structuredClone(trip)
   const result = a.run(draft, input, ctx)
   if (a.level === 'read') return { trip, result }
   const r = range(draft)
   const last = draft.ranges.at(-1)
-  if (call.name !== 'trip.undo' && r[1] && (!last || last.range[0] !== r[0] || last.range[1] !== r[1])) {
+  if (call.name !== 'trip.undo' && call.name !== 'trip.restore' && r[1] && (!last || last.range[0] !== r[0] || last.range[1] !== r[1])) {
     const next = { station: statusOf(draft).next?.id ?? 'ready', range: r, at: ctx.now() }
     // 同一站的微調只留最後一筆
     if (last?.station === next.station) draft.ranges[draft.ranges.length - 1] = next
@@ -539,8 +664,8 @@ function apply(trip: Trip, call: Call, ctx: Ctx): { trip: Trip; result: unknown 
   const changes = diff(before, after)
   if (!changes.length) return { trip, result }
   const entry: LogEntry = {
-    id: ctx.newId(), at: ctx.now(), by: ctx.actor.name, role: ctx.actor.role, via: ctx.via, action: call.name, summary: String(result), changes,
-    ...(call.name === 'trip.undo' ? { undoes: lastUndoable(trip)!.id } : {}),
+    id: ctx.newId(), at: ctx.now(), by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: call.name, summary: String(result), changes,
+    ...(call.name === 'trip.undo' ? { undoes: undoTarget(trip, ctx.actor, (input as { id?: string }).id)!.id } : {}),
   }
   draft.log = [...trip.log, entry]
   draft.version = trip.version + 1
@@ -552,6 +677,16 @@ export function execute(trip: Trip, name: string, input: unknown, ctx: Ctx) {
   if (ctx.via === 'ai' && ACTIONS[name]?.level === 'write') throw new ActionError('confirm', '修改前要先讓人看過')
   return apply(trip, { name, input }, ctx)
 }
+/** 整份換掉的修改：在我看過之後，別人也改了同一欄，就先請人再看一次。seen 是我看過、別人最後的那筆紀錄。 */
+export function clash(trip: Trip, name: string, input: unknown, seen: string, actor: string): string | null {
+  const a = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined, at = trip.log.findIndex((l) => l.id === seen)
+  const ok = a?.whole && at >= 0 && a.input.safeParse(input ?? {})
+  if (!ok || !ok.success) return null
+  const keys = a!.whole!(ok.data) as string[]
+  return trip.log.slice(at + 1).findLast((l) => l.who !== actor && l.changes.some((c) => keys.includes(String(c.path[0]))))?.by ?? null
+}
+/** 我看過、別人改的最後一筆；沒有就用第一筆。 */
+export const seenOf = (t: Trip, actor: string) => (t.log.findLast((l) => l.who !== actor) ?? t.log[0])?.id ?? ''
 export interface Preview { calls: Call[]; version: number; summaries: string[]; changes: Change[] }
 /** AI 提出的一整批修改：先試算，不存。 */
 export function preview(trip: Trip, calls: Call[], ctx: Ctx): Preview {

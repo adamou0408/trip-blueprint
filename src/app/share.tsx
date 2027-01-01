@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { festivalCard, type Festival } from '../core/festivals'
+import { festivalCard, festivalInfo, type Festival } from '../core/festivals'
 import { glance, PACE, sceneFor } from '../core/glance'
 import { habitText, suggest } from '../core/habits'
 import { placeOf } from '../core/places'
 import type { Shared } from '../core/share'
-import type { Trip } from '../core/types'
+import type { Member, Trip } from '../core/types'
 import { Icon, Scene } from './art'
 import { DayTiles } from './family'
 import { shares, type Shares } from './cloud'
 import { copy, dropHabit, isLinked, keepHabit, openFestival, openShared, query, setLink, shareLink, startFestival, toast, toggleHabit, useStore } from './store'
+import { Split } from './money'
 import { Card, Fold, guess, span } from './ui'
 
 /** 國內或國外、在哪裡，一定貼在圖上。 */
@@ -37,17 +38,28 @@ export function SharedPage({ x }: { x: Shared }) {
     <div class="bottom"><button class="primary" onClick={() => copy(x)}><Icon n="plus" />用這個當我的行程</button><button onClick={() => openShared(null)}>只是看看</button></div>
   </>
 }
-/** 節慶先看再決定。地點和日期是綁在一起的。 */
+const PARTY = (kids: boolean): Member[] => [...Array(kids ? 3 : 2)].map((_, i) => ({ id: String(i), name: '', age: i === 2 ? 'kid' as const : 'adult' as const, needs: [] }))
+/** 節慶先看再決定：花多少、怎麼去、要注意什麼。地點和日期是綁在一起的。 */
 export function FestivalPage({ f }: { f: Festival }) {
-  const c = festivalCard(f), p = placeOf(f.place)
+  const [kids, setKids] = useState(false)
+  const c = festivalCard(f), p = placeOf(f.place), i = festivalInfo(f, PARTY(kids))
   return <>
-    <header class="hero tall"><Scene kind={p.scene} seed="fest" look={f.look} /><Where abroad={c.abroad} where={c.where} /><div><h1>{f.name}</h1><p>{f.wish}</p></div></header>
+    <header class="hero tall"><Scene kind={p.scene} seed="fest" look={f.look} /><Where abroad={c.abroad} where={c.where} /><div><h1>{f.name}</h1><p>{f.see}</p></div></header>
+    {i.watch.length > 0 && <ul class="flags big">{i.watch.map((w) => <li key={w}><Icon n="alert" size={18} />{w}</li>)}</ul>}
     <ul class="glance">
       <li><Icon n="daily" size={26} /><b>{c.dates}</b><small>{f.when ?? (f.fixed ? '日期已公布' : '日期是估計')}</small></li>
       <li><Icon n="clock" size={26} /><b>{f.days} 天</b><small>建議，可以改</small></li>
       <li><Icon n="plane" size={26} /><b>{p.hours ? `飛 ${p.hours[0] === p.hours[1] ? p.hours[0] : p.hours.join('–')} 小時` : '不用出國'}</b><small>{p.entryNote}</small></li>
-      <li><Icon n="coin" size={26} /><b>想省錢</b><small>{f.cheap}</small></li>
+      <li><Icon n="move" size={26} /><b>{['', '要開車', '要安排', '好移動'][p.ease]}</b><small>{p.easeNote}</small></li>
     </ul>
+    <Card title="大概花多少" icon="coin">
+      <div class="seg" role="group" aria-label="誰去"><button aria-pressed={!kids} onClick={() => setKids(false)}>兩個大人</button><button aria-pressed={kids} onClick={() => setKids(true)}>兩大一小</button></div>
+      {i.range && i.parts ? <><p class="cost big"><b>{span(i.range)}</b> 元，{f.days} 天全部</p><Split parts={i.parts} /><p class="hint">平常日子的估計，節慶時住宿會更貴。</p></> : <p class="hint">資料不足，先不估</p>}
+      {i.price && <p class="note"><Icon n="stay" size={20} />{i.price}</p>}
+      <p class="note save"><Icon n="coin" size={20} />省錢：{f.cheap}</p>
+    </Card>
+    {i.more.length > 0 && <><h2>{p.name}還有</h2><div class="fest">{i.more.map((x) => <button key={x.id} onClick={() => { openFestival(x); scrollTo(0, 0) }}><Scene kind={p.scene} seed={`x${x.id}`} look={x.look} /><b>{x.name}</b><small>{festivalCard(x).dates}</small></button>)}</div></>}
+    <p class="fine"><a href={f.src} target="_blank" rel="noreferrer noopener">日期來源</a>，查於 2027-01-01，出發前再查一次。</p>
     <div class="bottom"><button class="primary" onClick={() => void startFestival(f)}><Icon n="plus" />用這個開始規劃</button><button onClick={() => openFestival(null)}>只是看看</button></div>
   </>
 }

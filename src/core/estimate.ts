@@ -1,6 +1,7 @@
+import { CARE_DEFAULT, flagsOf, type Flag } from './cares'
 import { PLACES, placeOf, type Place } from './places'
-import { WISH_WORD } from './words'
-import type { Age, CostKey, Member, Range, Trip, Wish } from './types'
+import { monthOf, wishFit, type WishFit } from './wishes'
+import type { Age, Care, CostKey, Member, Range, Trip } from './types'
 
 const FARE_SPREAD = 1.9
 const KID = 0.6
@@ -11,27 +12,34 @@ const round = (n: number) => Math.round(n / 1000) * 1000
 export const countAges = (members: Member[]) =>
   members.reduce((n, m) => ({ ...n, [m.age]: n[m.age] + 1 }), { adult: 0, elder: 0, kid: 0 } as Record<Age, number>)
 
-/** 各項花費區間。缺資料時回傳 null，不補猜的數字。 */
-export function estimate(legs: { place: string; days: number }[], members: Member[]): Partial<Record<CostKey, Range>> | null {
+/** 小孩算幾成：機票先算全票，其他算六成。都是假設，人可以改。 */
+export const kidShareOf = (k: CostKey, set: Trip['kidShare'] = {}, flying = true) => set[k] ?? (k === 'move' && flying ? 1 : KID)
+/** 同一筆錢分到每個大人、每個小孩是多少。 */
+export function perHead(r: Range, members: Member[], share: number): { adult: Range; kid: Range | null } {
+  const c = countAges(members), w = Math.max(1e-9, c.adult + c.elder + c.kid * share)
+  const adult: Range = [r[0] / w, r[1] / w]
+  return { adult, kid: c.kid ? [adult[0] * share, adult[1] * share] : null }
+}
+/** 各項花費區間。缺資料時回傳 null，不補猜的數字。衣物沒有資料，所以不估。 */
+export function estimate(legs: { place: string; days: number }[], members: Member[], kidShare: Trip['kidShare'] = {}): Partial<Record<CostKey, Range>> | null {
   const c = countAges(members)
-  const people = c.adult + c.elder + c.kid
-  const weight = c.adult + c.elder + c.kid * KID
   const first = legs[0]
-  if (!first || !people) return null
+  if (!first || !members.length) return null
   const fare = placeOf(first.place).fare
   if (fare === null) return null
   let low = 0, high = 0
   for (const leg of legs) {
     const daily = placeOf(leg.place).daily
     if (!daily) return null
-    low += daily[0] * leg.days * weight
-    high += daily[1] * leg.days * weight
+    low += daily[0] * leg.days
+    high += daily[1] * leg.days
   }
+  const heads = (k: CostKey) => c.adult + c.elder + c.kid * kidShareOf(k, kidShare, fare > 0)
   const out: Partial<Record<CostKey, Range>> = {}
-  if (fare) out.move = [round(fare * people), round(fare * FARE_SPREAD * people)]
+  if (fare) out.move = [round(fare * heads('move')), round(fare * FARE_SPREAD * heads('move'))]
   // 國內沒有機票，車資從當地花費裡分出來
   const share: [CostKey, number][] = fare ? SHARE : [['move', 0.2], ['stay', 0.4], ['food', 0.25], ['ticket', 0.1], ['other', 0.05]]
-  for (const [k, s] of share) out[k] = [Math.round((low * s) / 100) * 100, Math.round((high * s) / 100) * 100]
+  for (const [k, s] of share) out[k] = [Math.round((low * s * heads(k)) / 100) * 100, Math.round((high * s * heads(k)) / 100) * 100]
   return out
 }
 export const sum = (rs: (Range | undefined)[]): Range =>
@@ -41,32 +49,53 @@ export const sum = (rs: (Range | undefined)[]): Range =>
 export const legsOf = (trip: Pick<Trip, 'stops'>) =>
   trip.stops.map((s, i) => ({ place: s.place, days: s.nights + (i ? 0 : 1) }))
 
-export interface Candidate { place: Place; range: Range | null; score: number; good: string[]; warn: string[] }
-
-/** 同一把尺比較所有地方。橙色警示不會自動進前三名。 */
-export function compare(members: Member[], days: number, wishes: Wish[], budget: number | null): Candidate[] {
-  const c = countAges(members)
-  const care = c.elder + c.kid > 0
-  return PLACES.map((place) => {
-    const good: string[] = [], warn: string[] = []
-    const est = estimate([{ place: place.id, days }], members)
-    const range = est && sum(Object.values(est))
-    let score = 0
-    if (days >= place.minDays) { score += 3; good.push('天數夠') } else warn.push('天數太短')
-    // 選越多，每一種的份量越小，不會因為選得多就蓋過天數和預算
-    const has = (l: Wish[]) => wishes.filter((w) => l.includes(w)), word = (l: Wish[]) => l.map((w) => WISH_WORD[w]).join('、')
-    const best = has(place.best), also = has(place.also), none = wishes.filter((w) => !best.includes(w) && !also.includes(w))
-    if (wishes.length) score += (best.length * 2 + also.length) / wishes.length
-    if (best.length) good.push(`很適合${word(best)}`)
-    if (also.length) good.push(`也有${word(also)}`)
-    if (none.length) warn.push(`${word(none)}不是首選`)
-    if (budget && range) {
-      if (budget < range[0]) { score -= 3; warn.push('超出預算') } else good.push('預算可行')
-    }
-    if (care && place.far) { score -= 1; warn.push(place.far) }
-    if (place.safety === 'orange') { score -= 9; warn.push('橙色警示') }
-    if (place.safety === 'yellow') warn.push('黃色警示')
-    return { place, range, score, good, warn }
-  }).sort((a, b) => b.score - a.score || fit(a.place, days) - fit(b.place, days))
+export type Parts = Partial<Record<CostKey, Range>>
+export interface Candidate {
+  place: Place; range: Range | null; /** 食衣住行各多少 */ parts: Parts | null; score: number
+  good: string[]; warn: string[]
+  /** 我在意的事，這裡有幾件要注意 */
+  flags: Flag[]
+  /** ok 沒有在意的事；mid 有；bad 官方橙色警示，不管在不在意都要看到 */
+  tone: 'ok' | 'mid' | 'bad'
+  /** 每個最想要的，這裡有沒有 */
+  fits: WishFit[]
+  /** all 全部符合；some 少一兩樣；none 這次不適合 */
+  match: 'all' | 'some' | 'none'
+  /** 飛太久，超過這次的上限 */
+  out: boolean
 }
+type Ask = Pick<Trip, 'members' | 'days' | 'wishes' | 'maxHours' | 'kidShare' | 'cap' | 'start' | 'month'>
+
+/** 同一把尺比較所有地方。排序是建議，警示照在意的事亮。 */
+export function compare(t: Ask, cares: Care[] = CARE_DEFAULT): Candidate[] {
+  const family = t.members.some((m) => m.age !== 'adult')
+  const costs = PLACES.map((p) => { const e = estimate([{ place: p.id, days: t.days }], t.members, t.kidShare); return e && sum(Object.values(e)) })
+  const cheapest = Math.min(...costs.flatMap((r, i) => (r && PLACES[i]!.id !== 'taiwan' ? [r[0]] : [])))
+  return PLACES.map((place, i) => {
+    const good: string[] = [], warn: string[] = []
+    const parts = estimate([{ place: place.id, days: t.days }], t.members, t.kidShare), range = costs[i]!
+    const flags = flagsOf(place, cares, { days: t.days, family, cap: t.cap, range, cheapest })
+    const out = t.maxHours !== null && !!place.hours && place.hours[0] > t.maxHours
+    let score = -flags.length * 0.5
+    if (t.days >= place.minDays) { score += 3; good.push('天數夠') }
+    // 選越多，每一種的份量越小，不會因為選得多就蓋過天數和預算
+    const fits = t.wishes.map((w) => wishFit(place, w, monthOf(t))), miss = fits.filter((f) => !f.ok)
+    if (fits.length) score += fits.reduce((n, f) => n + (f.ok ? (place.best.includes(f.wish) ? 2 : 1) : 0), 0) / fits.length
+    good.push(...fits.filter((f) => f.ok).map((f) => f.text))
+    warn.push(...miss.map((f) => f.text))
+    if (t.cap && range) { if (t.cap < range[0]) score -= 3; else good.push('預算可行') }
+    if (family && place.far) score -= 1
+    if (place.safety === 'orange') { score -= 9; warn.push('橙色警示') }
+    if (out) { score -= 20; warn.push(`飛超過 ${t.maxHours} 小時`) }
+    const match = out || (fits.length > 0 && miss.length === fits.length) ? 'none' as const : miss.length ? 'some' as const : 'all' as const
+    return { place, range, parts, score, good, warn, flags, out, fits, match, tone: place.safety === 'orange' ? 'bad' as const : flags.length ? 'mid' as const : 'ok' as const }
+  }).sort((a, b) => RANK[a.match] - RANK[b.match] || a.fits.filter((f) => !f.ok).length - b.fits.filter((f) => !f.ok).length || b.score - a.score || fit(a.place, t.days) - fit(b.place, t.days))
+}
+/** 全部都符合的有幾個；一個都沒有時，拿掉哪一樣就會有。 */
+export function relax(t: Ask, cares: Care[] = CARE_DEFAULT): { wish?: Ask['wishes'][number]; n: number }[] {
+  const all = (x: Ask) => compare(x, cares).filter((c) => c.match === 'all').length
+  if (all(t)) return []
+  return [...t.wishes.map((w) => ({ wish: w, n: all({ ...t, wishes: t.wishes.filter((x) => x !== w) }) })), ...(t.maxHours !== null ? [{ n: all({ ...t, maxHours: null }) }] : [])].filter((x) => x.n).sort((a, b) => b.n - a.n)
+}
+const RANK = { all: 0, some: 1, none: 2 }
 const fit = (p: Place, days: number) => Math.abs(days - p.minDays)

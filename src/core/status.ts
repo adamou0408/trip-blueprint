@@ -1,14 +1,14 @@
-import { sum } from './estimate'
+import { kidShareOf, perHead, sum } from './estimate'
 import { mustLeft } from './hopes'
 import { mustOpen, OPEN_STATIONS, openChecks, templateOf } from './template'
 import type { CostKey, Range, StationId, Trip } from './types'
 
-const KEYS: CostKey[] = ['move', 'stay', 'food', 'ticket', 'other']
+const KEYS: CostKey[] = ['food', 'wear', 'stay', 'move', 'ticket', 'other']
 export const range = (t: Trip): Range => sum(KEYS.map((k) => t.costs[k]?.range))
 
 /** 每日行程排出來的金額，不和查到的總額重複計算。 */
 export function planned(t: Trip): Record<CostKey, number> {
-  const out = { move: 0, stay: 0, food: 0, ticket: 0, other: 0 }
+  const out = { food: 0, wear: 0, stay: 0, move: 0, ticket: 0, other: 0 }
   for (const d of t.plan) for (const c of [d.cost, ...d.items.map((i) => i.cost)]) for (const k of KEYS) out[k] += c[k] ?? 0
   return out
 }
@@ -21,6 +21,11 @@ export function budget(t: Trip) {
     /** ok 一定夠；tight 可能超過；over 最低也超過 */
     verdict: t.cap === null || !r[1] ? null : r[0] > t.cap ? 'over' as const : r[1] > t.cap ? 'tight' as const : 'ok' as const,
     history: t.ranges,
+    /** 食衣住行攤開：每一類多少、大人小孩每人多少。沒有資料的 line 是 null，先不估 */
+    parts: KEYS.map((k) => {
+      const line = t.costs[k] ?? null, share = kidShareOf(k, t.kidShare, t.stops.some((s) => s.place !== 'taiwan'))
+      return { key: k, line, planned: p[k], share, ...(line ? perHead(line.range, t.members, share) : { adult: null, kid: null }) }
+    }),
   }
 }
 export function statusOf(t: Trip) {
