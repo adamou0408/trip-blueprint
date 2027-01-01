@@ -6,6 +6,7 @@ import { festivalCard, festivalOf, festivalsAt } from '../core/festivals'
 import { monthOf, seasonal } from '../core/wishes'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { AGE_NAME, COST_NAME, watchOf } from '../core/actions'
+import { borrowed, festivalNear } from '../core/wide'
 import { countAges, type Candidate } from '../core/estimate'
 import { kmOf, PLACES, placeOf } from '../core/places'
 import { findCity, whereIs, type City } from '../core/cities'
@@ -133,7 +134,7 @@ function RouteCard({ trip, edit }: P) {
   </Card>
 }
 function When({ trip, edit }: P) {
-  const fests = festivalsAt([...new Set(trip.stops.map((s) => s.place))])
+  const fests = festivalsAt([...new Set(trip.stops.map((s) => s.place))]).filter((f) => festivalNear(f, trip))
   return <Card title="哪天出發" icon="daily"><input type="date" disabled={!edit} aria-label="出發日" value={trip.start} onChange={(e) => act('trip.setStart', { start: e.currentTarget.value })} />{!trip.start && <p class="hint">還不知道可以先空著</p>}
     {edit && fests.length > 0 && <details class="more"><summary>跟著節慶去<Icon n="next" size={18} /></summary><div class="chips">{fests.map((f) => <button key={f.id} aria-pressed={festivalOf(trip)?.id === f.id} onClick={() => act('trip.setStart', { start: f.from })}>{f.name}<small>{festivalCard(f).dates}</small></button>)}</div></details>}</Card>
 }
@@ -226,6 +227,7 @@ export function Money({ trip, edit = false, cap = false }: { trip: Trip; edit?: 
       <p class="cost big"><b>{span(b.range)}</b> 元{b.verdict && <em class={VERDICT[b.verdict][1]}>{VERDICT[b.verdict][0]}</em>}</p>
       <div class="funnel">{b.history.slice(-4).map((h, i, a) => <div key={h.at + i}><span>{stationName(trip.template, h.station)}</span><Bar r={h.range} max={max} mark={b.cap} color={i === a.length - 1 ? 'var(--sea)' : 'var(--line2)'} /></div>)}</div>
       {cap && <label class="field"><span>上限，可不填</span><input type="number" inputMode="numeric" min={0} step={1000} disabled={!edit} value={trip.cap ?? ''} onChange={(e) => act('cap.set', { cap: e.currentTarget.value === '' ? null : +e.currentTarget.value })} /></label>}
+      {borrowed(trip) && <p class="hint">{borrowed(trip)}</p>}
       {b.planned > 0 && <p class="hint">行程排出 {wan(b.planned)} 元</p>}
       <details class="more"><summary>食衣住行各多少<Icon n="next" size={18} /></summary><Breakdown trip={trip} edit={edit} /></details>
     </Card>
