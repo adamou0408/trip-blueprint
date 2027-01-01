@@ -1,3 +1,4 @@
 /** 同一個 seed 依序產生同樣的編號，手機和伺服器才對得起來。 */
 export function ids(seed: string) { let n = 0; return () => `${seed}-${n++}` }
-export const newSeed = () => crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+/** 區網的 http 網址沒有 randomUUID，所以自己組。 */
+export const newSeed = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('')

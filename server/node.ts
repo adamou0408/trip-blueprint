@@ -1,21 +1,36 @@
 // 正式執行的入口：一個小型 Node 伺服器，送畫面也接 API。
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import pg from 'pg'
 import { handle, MAX_BODY, type Env } from './index'
 import { migrate, postgres, type Borrow } from './pg'
 
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL 沒有設定')
 const TYPE: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' }
 // 主機和別的專案共用，所以最多只用三條連線，慢的查詢十秒就停
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000, statement_timeout: 10_000 })
-pool.on('error', (e) => console.error('db', e.name))
-const borrow: Borrow = async (f) => { const c = await pool.connect(); try { return await f(c) } finally { c.release() } }
+function shared(url: string): Borrow {
+  const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000, statement_timeout: 10_000 })
+  pool.on('error', (e) => console.error('db', e.name))
+  end = () => pool.end()
+  return async (f) => { const c = await pool.connect(); try { return await f(c) } finally { c.release() } }
+}
+/** 試用：資料存在這台電腦的資料夾，不用另外裝資料庫。只有一條連線，所以排隊用。 */
+async function local(dir: string): Promise<Borrow> {
+  const { PGlite } = await import('@electric-sql/pglite')
+  mkdirSync(dir, { recursive: true })
+  const db = new PGlite(join(dir, 'db'))
+  end = () => db.close()
+  let last: Promise<unknown> = Promise.resolve()
+  return (f) => { const r = last.then(() => f(db as never)); last = r.catch(() => {}); return r }
+}
+let end: () => Promise<void> = async () => {}
+const { DATABASE_URL, DATA_DIR } = process.env
+if (!DATABASE_URL && !DATA_DIR) throw new Error('要設定 DATABASE_URL，或用 npm run try 在這台電腦試用')
+const borrow = DATABASE_URL ? shared(DATABASE_URL) : await local(DATA_DIR!)
 await migrate(borrow, readdirSync('migrations').filter((n) => n.endsWith('.sql')).sort().map((name) => ({ name, sql: readFileSync(join('migrations', name), 'utf8') })))
 
 // 啟動時就把畫面檔讀進來：只送得出這些檔案
-const files = new Map(readdirSync('dist', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { const p = join(f.parentPath, f.name); return [p.slice('dist'.length), readFileSync(p)] }))
+const files = new Map(readdirSync('dist', { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { const p = join(f.parentPath, f.name); return [p.slice('dist'.length).replaceAll('\\', '/'), readFileSync(p)] }))
 const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE }
 
 const server = createServer(async (q, s) => {
@@ -34,5 +49,5 @@ const server = createServer(async (q, s) => {
     s.writeHead(r.status, Object.fromEntries(r.headers))
     s.end(await r.text())
   } catch (e) { console.error('unexpected', e instanceof Error ? e.name : 'error'); if (!s.headersSent) s.writeHead(500); s.end() }
-}).listen(Number(process.env.PORT ?? 3000), '0.0.0.0', () => console.log('ready'))
-process.on('SIGTERM', () => server.close(() => void pool.end().then(() => process.exit(0))))
+}).listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '0.0.0.0', () => console.log(`ready: http://localhost:${process.env.PORT ?? 3000}`))
+process.on('SIGTERM', () => server.close(() => void end().then(() => process.exit(0))))

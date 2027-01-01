@@ -1,6 +1,6 @@
 import { sum } from './estimate'
 import { mustLeft } from './hopes'
-import { OPEN_STATIONS, openChecks, templateOf } from './template'
+import { mustOpen, OPEN_STATIONS, openChecks, templateOf } from './template'
 import type { CostKey, Range, StationId, Trip } from './types'
 
 const KEYS: CostKey[] = ['move', 'stay', 'food', 'ticket', 'other']
@@ -25,22 +25,24 @@ export function budget(t: Trip) {
 }
 export function statusOf(t: Trip) {
   const stations = OPEN_STATIONS.map((id) => ({
-    id, name: templateOf(t.template).stations.find((s) => s.id === id)!.name, status: t.steps[id].status, open: openChecks(t, id).length,
+    id, name: templateOf(t.template).stations.find((s) => s.id === id)!.name, status: t.steps[id].status, open: openChecks(t, id).length, must: mustOpen(t, id).length,
   }))
   const done = stations.filter((s) => s.status === 'done').length
-  // 要重新確認的先做，再來是還沒做的，最後才是略過的
+  // 要重新確認的先做，再來是還沒做的；略過的不再催
   const pick = (st: string) => stations.find((s) => s.status === st)
   return {
     stations, done, total: stations.length,
-    next: (pick('recheck') ?? pick('todo') ?? pick('skipped') ?? null) as { id: StationId; name: string; status: string; open: number } | null,
+    next: (pick('recheck') ?? pick('todo') ?? null) as { id: StationId; name: string; status: string; open: number } | null,
     recheck: stations.filter((s) => s.status === 'recheck').map((s) => s.name),
     skipped: stations.filter((s) => s.status === 'skipped').map((s) => s.name),
     open: stations.reduce((n, s) => n + s.open, 0),
+    /** 漏了就走不成、還沒勾的 */
+    must: stations.reduce((n, s) => n + s.must, 0),
     proposals: t.proposals.filter((p) => p.status === 'open').length,
     /** 還沒排進行程的「一定要」 */
     mustLeft: mustLeft(t).length,
     deadline: t.deadlines[0] ?? null,
     range: range(t),
-    ready: done === stations.length,
+    ready: t.steps.ready.status === 'done' && !pick('recheck'),
   }
 }

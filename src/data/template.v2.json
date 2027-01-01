@@ -1,0 +1,390 @@
+{
+ "version": 2,
+ "stations": [
+  {
+   "id": "pick",
+   "name": "挑國家",
+   "checks": [
+    {
+     "id": "pick.1",
+     "text": "誰會去、大概幾天、想要什麼都填了"
+    },
+    {
+     "id": "pick.2",
+     "text": "看過三個候選的花費區間，知道哪些還是估計"
+    },
+    {
+     "id": "pick.3",
+     "text": "官方旅遊警示和安全提醒看過，記下日期"
+    },
+    {
+     "id": "pick.4",
+     "text": "每個人投過票，一人一次否決權"
+    }
+   ]
+  },
+  {
+   "id": "needs",
+   "name": "同行需求",
+   "checks": [
+    {
+     "id": "needs.1",
+     "text": "每個人的需求都問到了"
+    },
+    {
+     "id": "needs.2",
+     "text": "第一次去不懂的事都列出來，每件都有人去查"
+    }
+   ]
+  },
+  {
+   "id": "route",
+   "name": "日期與路線",
+   "checks": [
+    {
+     "id": "route.1",
+     "text": "至少比較過兩個日期"
+    },
+    {
+     "id": "route.2",
+     "text": "看過縮小後的花費區間，預算上限大家都同意"
+    },
+    {
+     "id": "route.3",
+     "text": "每個人都能請假"
+    },
+    {
+     "id": "route.4",
+     "text": "當週沒有會塞車或客滿的大活動"
+    }
+   ]
+  },
+  {
+   "id": "book",
+   "name": "交通與住宿",
+   "checks": [
+    {
+     "id": "book.1",
+     "text": "車票或機票的日期、班次和人數都對",
+     "must": true
+    },
+    {
+     "id": "book.2",
+     "text": "取消期限已經設好提醒"
+    }
+   ]
+  },
+  {
+   "id": "sights",
+   "name": "景點取捨",
+   "checks": [
+    {
+     "id": "sights.1",
+     "text": "每個必去景點當天都有開"
+    },
+    {
+     "id": "sights.2",
+     "text": "至少有一個下雨也能去的備選"
+    }
+   ]
+  },
+  {
+   "id": "daily",
+   "name": "每日行程",
+   "checks": [
+    {
+     "id": "daily.1",
+     "text": "每一段移動都寫了怎麼去、要多久"
+    },
+    {
+     "id": "daily.2",
+     "text": "需要的時候，都有備案可以換"
+    },
+    {
+     "id": "daily.3",
+     "text": "抵達那天只排到住處和吃飯"
+    },
+    {
+     "id": "daily.4",
+     "text": "加總沒有超過預算"
+    }
+   ]
+  },
+  {
+   "id": "ready",
+   "name": "出門前確認",
+   "checks": [
+    {
+     "id": "ready.1",
+     "text": "所有訂位都再確認過一次"
+    },
+    {
+     "id": "ready.2",
+     "text": "從車站或機場到住處的路，先在地圖上走過一次"
+    },
+    {
+     "id": "ready.3",
+     "text": "行程存到手機，沒網路也能看"
+    },
+    {
+     "id": "ready.4",
+     "text": "緊急聯絡人和最近的醫院寫在第一頁"
+    },
+    {
+     "id": "ready.5",
+     "text": "取消、預約和開賣的期限，都寫了錯過會怎樣"
+    }
+   ]
+  },
+  {
+   "id": "trip",
+   "name": "旅途中",
+   "checks": [
+    {
+     "id": "trip.1",
+     "text": "看明天的天氣，從兩個方案選一個"
+    },
+    {
+     "id": "trip.2",
+     "text": "明天要先訂的票都訂好"
+    },
+    {
+     "id": "trip.3",
+     "text": "明天的早餐、午餐和要穿的衣服想好了"
+    },
+    {
+     "id": "trip.4",
+     "text": "有改動就寫下原因"
+    }
+   ]
+  },
+  {
+   "id": "review",
+   "name": "分享與回顧",
+   "checks": [
+    {
+     "id": "review.1",
+     "text": "分享版裡沒有個人資料"
+    },
+    {
+     "id": "review.2",
+     "text": "實際花費都填好了"
+    }
+   ]
+  }
+ ],
+ "groups": [
+  {
+   "id": "abroad",
+   "name": "出國",
+   "checks": [
+    {
+     "id": "abroad.1",
+     "station": "needs",
+     "text": "每個人的護照效期都查過",
+     "must": true
+    },
+    {
+     "id": "abroad.2",
+     "station": "route",
+     "text": "入境規定看過官方網站，記下查詢日期",
+     "must": true
+    },
+    {
+     "id": "abroad.3",
+     "station": "book",
+     "text": "機票上的名字和護照一模一樣",
+     "must": true
+    },
+    {
+     "id": "abroad.4",
+     "station": "book",
+     "text": "旅遊保險買好了"
+    },
+    {
+     "id": "abroad.5",
+     "station": "ready",
+     "text": "網路、現金和刷卡都準備好"
+    },
+    {
+     "id": "abroad.6",
+     "station": "ready",
+     "text": "護照影本和正本分開放"
+    }
+   ]
+  },
+  {
+   "id": "cities",
+   "name": "多個城市",
+   "checks": [
+    {
+     "id": "cities.1",
+     "station": "route",
+     "text": "城市順序沒有走回頭路"
+    },
+    {
+     "id": "cities.2",
+     "station": "book",
+     "text": "每一段長途交通都訂好，記下退改規則"
+    },
+    {
+     "id": "cities.3",
+     "station": "daily",
+     "text": "換城市那天不排重點景點"
+    },
+    {
+     "id": "cities.4",
+     "station": "ready",
+     "text": "每晚的住址按日期排成一張表"
+    }
+   ]
+  },
+  {
+   "id": "long",
+   "name": "超過五天",
+   "checks": [
+    {
+     "id": "long.1",
+     "station": "sights",
+     "text": "每個城市只選一到兩個必去"
+    },
+    {
+     "id": "long.2",
+     "station": "daily",
+     "text": "每三到四天留一個輕鬆日"
+    },
+    {
+     "id": "long.3",
+     "station": "ready",
+     "text": "藥的份量夠，洗衣的日子排好了"
+    },
+    {
+     "id": "long.4",
+     "station": "trip",
+     "text": "每晚花十分鐘，對一次花費和預算"
+    }
+   ]
+  },
+  {
+   "id": "care",
+   "name": "長輩或小孩",
+   "checks": [
+    {
+     "id": "care.1",
+     "station": "needs",
+     "text": "步行上限、午睡、飲食和用藥都寫下來"
+    },
+    {
+     "id": "care.2",
+     "station": "book",
+     "text": "住宿有電梯，床夠睡"
+    },
+    {
+     "id": "care.3",
+     "station": "daily",
+     "text": "每天都有一段坐下來休息的時間"
+    },
+    {
+     "id": "care.4",
+     "station": "ready",
+     "text": "常備藥和處方放在隨身包",
+     "must": true
+    }
+   ]
+  },
+  {
+   "id": "families",
+   "name": "多個家庭",
+   "checks": [
+    {
+     "id": "families.1",
+     "station": "needs",
+     "text": "每家各有一個能拍板的人，也說了大概能花多少"
+    },
+    {
+     "id": "families.2",
+     "station": "book",
+     "text": "訂金誰付、中途退出怎麼算，都寫下來"
+    },
+    {
+     "id": "families.3",
+     "station": "sights",
+     "text": "分清楚哪些一起去、哪些各家自由"
+    },
+    {
+     "id": "families.4",
+     "station": "trip",
+     "text": "共同花費當天晚上對清楚"
+    },
+    {
+     "id": "families.5",
+     "station": "review",
+     "text": "回家三天內結清"
+    }
+   ]
+  },
+  {
+   "id": "drive",
+   "name": "自己開車",
+   "checks": [
+    {
+     "id": "drive.1",
+     "station": "needs",
+     "text": "確認誰能開車，至少兩個人可以輪流"
+    },
+    {
+     "id": "drive.2",
+     "station": "book",
+     "text": "駕照規定看過官方網站，租車保險看清楚",
+     "must": true
+    },
+    {
+     "id": "drive.3",
+     "station": "book",
+     "text": "安全座椅的數量和大小都訂對了"
+    },
+    {
+     "id": "drive.4",
+     "station": "daily",
+     "text": "每開 90 分鐘休息一次，天黑前到"
+    },
+    {
+     "id": "drive.5",
+     "station": "ready",
+     "text": "離線地圖和停車的地方都存好了"
+    }
+   ]
+  },
+  {
+   "id": "mountain",
+   "name": "會去山區",
+   "checks": [
+    {
+     "id": "mountain.1",
+     "station": "book",
+     "text": "纜車和山區公車的營運日，看過官方網站"
+    },
+    {
+     "id": "mountain.2",
+     "station": "sights",
+     "text": "每個山上行程，都配一個山下的備案"
+    },
+    {
+     "id": "mountain.3",
+     "station": "daily",
+     "text": "寫下最後一班下山的車，提早一班走"
+    },
+    {
+     "id": "mountain.4",
+     "station": "ready",
+     "text": "防風防雨的外套和好走的鞋，每個人都有"
+    },
+    {
+     "id": "mountain.5",
+     "station": "trip",
+     "text": "早上出門前看天氣和纜車狀況"
+    }
+   ]
+  }
+ ]
+}

@@ -4,7 +4,7 @@ import type { Hope, Trip } from '../core/types'
 import { Icon } from './art'
 import { dropShots, loadShot, saveShot } from './shots'
 import { act, query, toast } from './store'
-import { AddLine, Card } from './ui'
+import { AddLine, Fold } from './ui'
 import { Mic } from './voice'
 
 type Level = Hope['level']
@@ -47,7 +47,7 @@ function Row({ trip, h, edit }: { trip: Trip; h: ReturnType<typeof hopeList>[num
   </details>
 }
 /** 許願和參考來源放同一份清單，由規劃者標重要程度。 */
-export function Hopes({ trip, edit }: { trip: Trip; edit: boolean }) {
+export function Hopes({ trip, edit, open = false }: { trip: Trip; edit: boolean; open?: boolean }) {
   const [v, set] = useState('')
   const [level, setLevel] = useState<Level>('want')
   const [busy, setBusy] = useState(false)
@@ -64,7 +64,7 @@ export function Hopes({ trip, edit }: { trip: Trip; edit: boolean }) {
     setBusy(false)
   }
   const sum = list.filter((h) => h.level !== 'ref')
-  return <Card title="許願清單" icon="heart" cls="hopes">
+  return <Fold title={`許願清單${list.length ? `（${list.length}）` : ''}`} icon="heart" open={open}><div class="hopes">
     {sum.length > 0 && <div class="bar"><i style={{ left: 0, width: `${(sum.filter((h) => h.state === 'placed').length / sum.length) * 100}%`, background: 'var(--leaf)' }} /></div>}
     {LEVELS.map(([l]) => list.filter((h) => h.level === l).map((h) => <Row key={h.id} trip={trip} h={h} edit={edit} />))}
     <form class="wishbox" onSubmit={(e) => { e.preventDefault(); add() }}>
@@ -73,5 +73,5 @@ export function Hopes({ trip, edit }: { trip: Trip; edit: boolean }) {
       <div class="row"><Mic label="用說的許願" onText={(x) => set((v + x).slice(0, 2000))} /><label class="mic"><Icon n="shot" /><span class="sr">放截圖</span><input type="file" accept="image/*" disabled={busy} onChange={(e) => void image(e.currentTarget)} /></label><button class="primary" disabled={busy}><Icon n="plus" />放進清單</button></div>
     </form>
     <p class="fine">只存在這支手機。截圖先遮住姓名和訂位代號。</p>
-  </Card>
+  </div></Fold>
 }

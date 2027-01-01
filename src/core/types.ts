@@ -10,7 +10,9 @@ export type StepStatus = 'todo' | 'done' | 'skipped' | 'recheck'
 export type Range = [low: number, high: number]
 export type Costs = Partial<Record<CostKey, number>>
 
-export interface Member { id: string; name: string; age: Age; needs: string[] }
+/** 開車、找景點、跟著走 */
+export type Duty = 'drive' | 'scout' | 'follow'
+export interface Member { id: string; name: string; age: Age; needs: string[]; duties?: Duty[] }
 export interface Stop { id: string; place: string; name: string; nights: number }
 export interface CostLine { range: Range; status: CostStatus; basis: string; source: string; checkedAt: string }
 export interface Decision {
@@ -38,6 +40,8 @@ export interface Change { path: (string | number)[]; before?: unknown; after?: u
 export interface LogEntry {
   id: string; at: string; by: string; role: Role; via: Via; action: string; summary: string; changes: Change[]; undoes?: string
 }
+/** 家人看過的回覆。行程之後又改了，stale 會變成 true。 */
+export interface Reply { ok: boolean; at: string; stale: boolean }
 export interface Step { status: StepStatus; by?: string; at?: string }
 
 export interface Trip {
@@ -47,6 +51,8 @@ export interface Trip {
   example: boolean
   template: number
   version: number
+  /** 從哪個分享複製來的，整串來源都記得 */
+  from?: { id: string; name: string }[]
   members: Member[]
   days: number
   wish: Wish
@@ -66,5 +72,10 @@ export interface Trip {
   plan: Day[]
   deadlines: Deadline[]
   proposals: Proposal[]
+  /** 邀請過的旅伴，和他們的回覆 */
+  invited: Record<string, string>
+  replies: Record<string, Reply>
+  /** 旅途中做完或跳過的事 */
+  progress: Record<string, { by: string; at: string; skip: boolean }>
   log: LogEntry[]
 }
