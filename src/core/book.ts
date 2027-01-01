@@ -1,7 +1,7 @@
 import { isWholeCountry, whereIs } from './cities'
 import { estimate, legsOf } from './estimate'
 import { placeOf } from './places'
-import { kmApart } from './review'
+import { kmApart } from './legs'
 import type { CostKey, CostLine, Offer, Range, Trip } from './types'
 
 /** 要訂的一段：一程車票機票，或一個地方住幾晚。從路線算出來，不用人自己列。 */

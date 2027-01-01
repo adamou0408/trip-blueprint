@@ -61,7 +61,7 @@ export function fieldsOf(t: Trip): Field[] {
   ]
 }
 /** 比較中和決定要去的地方，才需要細查。 */
-const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])]
+const factPlaces = (t: Trip) => [...new Set([...t.stops.map((s) => s.place), ...t.shortlist])].filter((p) => p !== 'other')
 const gaps = (t: Trip, place: string) => unknownOf(placeOf(place), {}, { t, range: null, cheapest: 0 }).filter((k) => k !== 'budget')
 export const factName = (key: string): { name: string; monthly?: true } | null => (CARES.includes(key as Care) ? CARE[key as Care] : null)
 /** 大概要幾個景點才排得滿。 */

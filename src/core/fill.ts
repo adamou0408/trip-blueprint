@@ -2,7 +2,7 @@ import { CITIES, type City } from './cities'
 import { PLACES, placeOf } from './places'
 import type { Call, Trip, Wish } from './types'
 
-const PAIRS = '轻輕松鬆长長辈輩预預钱錢还還状狀况況现現确確认認费費较較过過么麼两兩国國个個点點变變议議须須湾灣韩韓门門万萬东東岛島们們爷爺妈媽边邊温溫乐樂园園动動号號发發从從图圖龙龍级級冈岡绳繩罗羅兰蘭马馬伦倫苏蘇黎黎乌烏瑞瑞济濟广廣泽澤兴興鲜鮮飞飛宾賓馆館车車买買带帶孙孫儿兒岁歲对對这這时時间間会會没沒决決红紅叶葉赏賞樱櫻滑滑雪雪庙廟宁寧静靜华華欧歐亚亞义義腊臘显顯听聽说說话話让讓给給请請问問约約总總数數超超内內额額'
+const PAIRS = '轻輕松鬆长長辈輩预預钱錢还還状狀况況现現确確认認费費较較过過么麼两兩国國个個点點变變议議须須湾灣韩韓门門万萬东東岛島们們爷爺妈媽边邊温溫乐樂园園动動号號发發从從图圖龙龍级級冈岡绳繩罗羅兰蘭马馬伦倫苏蘇黎黎乌烏瑞瑞济濟广廣泽澤兴興鲜鮮飞飛宾賓馆館车車买買带帶孙孫儿兒岁歲对對这這时時间間会會没沒决決红紅叶葉赏賞樱櫻滑滑雪雪庙廟宁寧静靜华華欧歐亚亞义義腊臘显顯听聽说說话話让讓给給请請问問约約总總数數超超内內额額冲沖礼禮鲁魯尔爾顿頓纳納贝貝几幾'
 const TRAD: Record<string, string> = Object.fromEntries([...PAIRS].reduce<[string, string][]>((a, c, i, all) => (i % 2 ? a : [...a, [c, all[i + 1]!]]), []))
 /** 語音常常聽成簡體；一個字換一個字，位置不變。 */
 export const trad = (s: string) => [...s].map((c) => TRAD[c] ?? c).join('')
@@ -63,14 +63,14 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
 
   // 人數和天數
   const basics: Record<string, unknown> = {}
-  const days = cut(new RegExp(`${N}\\s*天`))
+  const weeks = cut(new RegExp(`${N}\\s*個?\\s*(?:星期|禮拜|週|周)(?![一二三四五六日天])`)), days = cut(new RegExp(`${N}\\s*天`))
   for (const [k, w] of [['adult', '(?:大人?|成人)'], ['elder', '(?:長輩|老人)'], ['kid', '(?:小孩|孩子|小朋友|小(?!時))']] as const) { const m = t.match(new RegExp(`${N}\\s*[個位]?\\s*${w}`)); if (m) basics[k] = num(m[1]!) }
   if (basics.adult === undefined) { const me = /我/.test(t) ? 1 : 0, mate = /老婆|老公|太太|先生|男友|女友|另一半/.test(t) ? 1 : 0; if (mate) basics.adult = 1 + mate; else if (me && /帶|陪/.test(t)) basics.adult = 1 }
   if (basics.elder === undefined) { const e = /爸媽|爺爺奶奶|外公外婆|阿公阿嬤|公婆/.test(t) ? 2 : [/爸爸|我爸/, /媽媽|我媽/, /爺爺|阿公|外公/, /奶奶|阿嬤|外婆/].filter((r) => r.test(t)).length; if (e) basics.elder = e }
   const mouths = t.match(new RegExp(`一家\\s*${N}\\s*口`))
   if (mouths && basics.kid === undefined) notes.push(`一家${mouths[1]}口裡，有幾個小孩、幾個長輩？`)
   const fixed = where.reduce((n, s) => n + (s.nights ?? 0), 0), open = where.filter((s) => s.nights === undefined).length
-  if (days) basics.days = num(days[1]!); else if (fixed && !open) basics.days = fixed + 1
+  if (days) basics.days = num(days[1]!); else if (weeks) basics.days = num(weeks[1]!) * 7; else if (fixed && !open) basics.days = fixed + 1
   if (month && month <= 12) basics.month = month
   // 想要的玩法只在一段話裡順便記；單獨一句留給許願清單，保留原話
   const wants = WISH.filter(([w, r]) => r.test(t) && !trip.wishes.includes(w)).map(([w]) => w)
@@ -82,9 +82,9 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
 
   // 去哪裡：在比較的放進候選；已經有路線就往後加
   if (where.length && !trip.stops.length) {
-    if (/還是|或者?|比較|考慮/.test(t) && where.length > 1) { const list = [...new Set([...trip.shortlist, ...where.map((w) => w.place)])]; if (list.length > 3) notes.push('一次先比三個地方'); calls.push({ name: 'place.shortlist', input: { places: list.slice(0, 3) } }) }
+    if (/還是|或者?|比較|考慮/.test(t) && where.length > 1) { const list = [...new Set([...trip.shortlist, ...where.map((w) => w.place).filter((p) => p !== 'other')])]; if (list.length > 3) notes.push('一次先比三個地方'); calls.push({ name: 'place.shortlist', input: { places: list.slice(0, 3) } }) }
     else {
-      calls.push({ name: 'place.choose', input: { place: where[0]!.place, reason: raw.trim().slice(0, 200) } })
+      if (where[0]!.place !== 'other') calls.push({ name: 'place.choose', input: { place: where[0]!.place, reason: raw.trim().slice(0, 200) } })
       if (stops.length || where.length > 1) {
         const total = Math.max(where.length, (Number(basics.days) || trip.days) - 1); let left = Math.max(open, total - fixed), k = open
         calls.push({ name: 'stops.set', input: { stops: where.map((s) => { const n = s.nights ?? Math.ceil(left / k); if (s.nights === undefined) { left -= n; k-- } return { place: s.place, name: s.name, nights: n } }) } })
@@ -94,6 +94,7 @@ export function fill(raw: string, trip: Trip, at: string): Filled {
   if (start) calls.push({ name: 'trip.setStart', input: { start } })
   if (limit >= 1000) calls.push({ name: 'cap.set', input: { cap: limit } })
   if (other) for (const h of hopes) { const text = h.c.replace(/^.*?(?:一定要|必須)/, '').trim(); if (text) calls.push({ name: 'hope.add', input: { text, level: 'must' } }) }
+  for (const s of where) if (s.place === 'other') notes.push(`${s.name}先排進路線；入境、警示和花費手上還沒有資料`)
   if (/過敏|用藥|吃藥/.test(t)) notes.push('過敏和用藥請到「同行需求」自己寫，這個我不猜')
   return { calls, notes }
 }

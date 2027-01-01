@@ -33,10 +33,9 @@ function Settle({ trip, boss }: { trip: Trip; boss: boolean }) {
 export function People({ trip, boss }: { trip: Trip; boss: boolean }) {
   const me = myId(trip), rest = trip.members.slice(1)
   const first = rest.find((m) => !trip.invited[m.id])
-  const real = isLinked(trip)
+  const real = isLinked(trip), asked = !boss || !!trip.settled || rest.some((m) => trip.invited[m.id] || trip.replies[m.id])
   return <>
-    <Settle trip={trip} boss={boss} />
-    <Card title="大家在談" icon="chat"><Discuss trip={trip} all /></Card>
+    {asked && <><Settle trip={trip} boss={boss} /><Card title="大家在談" icon="chat"><Discuss trip={trip} all /></Card></>}
     <Card title={rest.length ? '一起去的人' : '只有你一個人'} icon="needs">
       {rest.map((m) => { const [word, tone] = stateOf(trip, m), mine = m.id === me; return <div class="person" key={m.id}><span class="face"><Icon n={m.age} size={30} /></span><b>{m.name}{mine && '（你）'}</b><em class={tone}>{word}</em>{(boss || mine) && <Duties m={m} />}
         {!boss ? null : real ? trip.invited[m.id] ? <div class="pair"><button onClick={() => void inviteLink(trip, m.id)}><Icon n="link" />再傳一次</button><button onClick={() => { if (act('member.uninvite', { member: m.id })) toast(`${m.name}的連結打不開了`) }}>收回</button></div>
@@ -45,6 +44,7 @@ export function People({ trip, boss }: { trip: Trip; boss: boolean }) {
       {!rest.length && <p class="hint">在「去哪裡」加上一起去的人。</p>}
       {boss && rest.length > 0 && <p class="fine">{real ? '拿到連結的人就能看、能改、能討論，只傳給本人。' : '這趟只存在這支手機，先切換身分試試。存到雲端的旅行才有真的連結。'}</p>}
     </Card>
+    {!asked && <><Card title="大家在談" icon="chat"><Discuss trip={trip} all /></Card><Settle trip={trip} boss={boss} /></>}
   </>
 }
 /** 一天一格，點了看那天做什麼。分享頁也用同一個。 */

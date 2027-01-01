@@ -22,7 +22,7 @@ import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
 import { Breakdown } from './money'
 import { Table } from './table'
-import { act, clock, deleteTrip, exportTrip, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
+import { act, clock, deleteTrip, exportTrip, fillStep, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
 
@@ -64,7 +64,7 @@ function TripHome({ trip, go, edit, boss, tab, setTab, log }: { log: () => void;
     {tab === 'road' && <Road trip={trip} edit={edit} share={() => (boss ? setTab('share') : toast('分享由開團的人傳'))} />}
     {tab === 'people' && <People trip={trip} boss={boss} />}
     {tab === 'share' && boss && <Share trip={trip} />}
-    <nav class="tabs" aria-label="分頁">{TABS.filter(([k]) => boss || k !== 'share').map(([k, i, t]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); scrollTo(0, 0) }}><Icon n={i} size={24} />{t}{k === 'people' && s.proposals > 0 && <i>{s.proposals}</i>}</button>)}</nav>
+    {(trip.stops.length > 0 || trip.hopes.length > 0 || trip.shortlist.length > 0) && <nav class="tabs" aria-label="分頁">{TABS.filter(([k]) => (boss || k !== 'share') && (trip.plan.length > 0 || k === 'plan' || k === 'people')).map(([k, i, t]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { setTab(k); scrollTo(0, 0) }}><Icon n={i} size={24} />{t}{k === 'people' && s.proposals > 0 && <i>{s.proposals}</i>}</button>)}</nav>}
   </>
 }
 function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: boolean; go: (s: StationId | null) => void }) {
@@ -72,6 +72,9 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const why = blockers(trip, id), st = trip.steps[id].status
   const i = OPEN_STATIONS.indexOf(id), after = OPEN_STATIONS[i + 1] ?? null
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
+  // AI 先填：走到這一步就看得到填好的草稿，採用了才算
+  useEffect(() => { if (edit) fillStep(trip, id) }, [id])
+  const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !d.field.startsWith('offer:'))
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
     if (!trip.start) return go('pick')
@@ -90,6 +93,7 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
     {V && <div class="bottom">
       {!edit ? <button class="primary" onClick={() => go(after)}>{after ? '下一步' : '回首頁'}</button>
         : st === 'done' ? <button class="primary" onClick={() => go(after)}><Icon n="check" />好了，{after ? '下一步' : '回首頁'}</button>
+        : pend || (id === 'sights' && !trip.spots.length) ? <button onClick={() => { if (act('station.skip', { station: id })) go(after) }}>先往下，之後再補</button>
         : !why.length ? <button class="primary" onClick={() => { if (act('station.confirm', { station: id })) go(after) }}>這一步好了</button>
         : id === 'ready' ? <button class="primary" onClick={fix}>去補：{why[0]}</button>
         : <button class="primary later" onClick={() => { if (trip.stops.length ? act('station.skip', { station: id }) : true) go(after) }}>先往下，之後再補<small>{why[0]}</small></button>}
@@ -133,12 +137,13 @@ function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
   return <>
     <header class="welcome"><Scene kind="sea" seed="home" /><h1>旅行藍圖</h1><p>第一次去，也能放心出門</p></header>
     <button class="primary wide big" onClick={() => void newTrip()}><Icon n="plus" size={28} />開始一趟旅行</button>
-    {cloud && <label class="field pass"><Icon n="cloud" /><input type="password" autocomplete="off" aria-label="測試通行碼" placeholder="測試通行碼，存到雲端用" value={pass} onInput={(e) => { setPass(e.currentTarget.value); setCode(e.currentTarget.value.trim()) }} /></label>}
+    {cloud && <details class="more passbox" open={!!pass || trips.length > 0}><summary>有測試通行碼？<Icon n="next" size={18} /></summary><label class="field pass"><Icon n="cloud" /><input type="password" autocomplete="off" aria-label="測試通行碼" placeholder="測試通行碼，存到雲端用" value={pass} onInput={(e) => { setPass(e.currentTarget.value); setCode(e.currentTarget.value.trim()) }} /></label></details>}
     {trips.length > 0 && <><h2 class="row">我的旅行<button class="text" aria-pressed={tidy} onClick={() => setTidy(!tidy)}>{tidy ? '好了' : '整理'}</button></h2><div class="tiles">{trips.map((t) => <div key={t.id} class="tile"><button onClick={() => openTrip(t.id)}><Scene kind={sceneOf(t)} seed={t.id} look={lookOf(t)} /><b>{t.name}</b><small>{t.days} 天，{t.members.length} 人{t.example && '，範例'}</small></button>
       {tidy && (sure === t.id ? <button class="danger" onClick={() => void deleteTrip(t.id)}>真的拿掉</button> : <button aria-label={`拿掉${t.name}`} onClick={() => setSure(t.id)}><Icon n="trash" />拿掉</button>)}</div>)}</div></>}
-    {cloud && <Devices some={trips.some(isLinked)} />}
+    {cloud && trips.length > 0 && <Devices some={trips.some(isLinked)} />}
     <Festivals />
     <h2>看別人怎麼玩</h2><div class="refs">{EXAMPLES.map((e) => <TripCard key={e.id} example x={{ id: e.id, name: e.name, groups: e.groups, party: { adult: e.party[0]!, elder: e.party[1]!, kid: e.party[2]! }, stops: e.stops.map(([place, name, nights]) => ({ place, name, nights })), plan: e.days, spots: e.spots.map((s) => ({ ...s, type: 'sight' as const, note: '' })) }} onClick={() => openExample(e.id)} />)}</div>
+    {cloud && !trips.length && <Devices some={false} />}
     <Habits />
     <Fold title={`還在模擬的 ${fakes.length} 樣`} icon="hint"><ul class="fakes">{fakes.map((x) => <li key={x.what}><b>{x.what}</b><span>{x.now}</span><small>之後：{x.real}</small></li>)}</ul></Fold>
   </>

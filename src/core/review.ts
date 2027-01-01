@@ -1,19 +1,15 @@
+import { kmApart, moveOn, spotStop, stopOn } from './legs'
 import { addDays } from './road'
 import type { Call, Day, Item, Spot, Trip } from './types'
 
 /** 幫我看行程順不順：只用行程和查到的資料，沒有的資料不判斷。 */
-export interface Finding { id: string; day: number; kind: 'closed' | 'far' | 'rush' | 'clash' | 'rest' | 'meal' | 'rain'; text: string; /** 改法，和改了會怎樣 */ fix?: { label: string; calls: Call[] } }
+export interface Finding { id: string; day: number; kind: 'town' | 'go' | 'closed' | 'far' | 'rush' | 'clash' | 'rest' | 'meal' | 'rain'; text: string; /** 改法，和改了會怎樣 */ fix?: { label: string; calls: Call[] } }
 const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5)
 const clock = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
 const WEEK = '日一二三四五六'
 const MEAL = /餐|吃|市場|夜市/, LOGI = /火車|飛機|搭|開車|機場|公車|車站|回家|出發|入境|入住|退房|行李|休息|午睡|明天|早餐|回房/
 const spotOf = (t: Trip, i: Item): Spot | undefined => t.spots.find((s) => i.title.includes(s.name))
 const isSight = (t: Trip, i: Item) => !!spotOf(t, i) || !(MEAL.test(i.title) || LOGI.test(i.title))
-/** 兩點直線幾公里；路程一定更長。 */
-export function kmApart(a: [number, number], b: [number, number]): number {
-  const r = Math.PI / 180, h = Math.sin(((b[0] - a[0]) * r) / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(((b[1] - a[1]) * r) / 2) ** 2
-  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)))
-}
 const weekday = (t: Trip, n: number) => new Date(`${addDays(t.start, n)}T00:00:00Z`).getUTCDay()
 /** 空著的整點，從 from 往後找。 */
 function free(d: Day, from: number, taken: number[] = []): string | null { for (let m = from; m <= 21 * 60; m += 30) if ([...d.items.map((i) => mins(i.time)), ...taken].every((x) => Math.abs(x - m) >= 30)) return clock(m); return null }
@@ -23,14 +19,19 @@ export function review(t: Trip): Finding[] {
   const sights = t.plan.map((d) => d.items.filter((i) => isSight(t, i)))
   const open = (s: Spot | undefined, n: number) => !t.start || !s?.closed?.includes(weekday(t, n))
   const spotAt = (n: number) => sights[n]!.map((i) => spotOf(t, i)?.at).filter((x) => !!x)
-  /** 搬去哪一天：有開、不擠、不遠，不放在移動日。 */
-  const roomier = (i: Item, from: number) => { const s = spotOf(t, i), ok = t.plan.map((_, n) => n).filter((n) => n !== from && t.plan[n]!.kind !== 'move' && t.plan[n]!.kind !== 'rest' && sights[n]!.length < cap && open(s, n) && (!s?.at || spotAt(n).every((p) => kmApart(p, s.at!) <= 30))); return ok.sort((a, b) => sights[a]!.length - sights[b]!.length)[0] }
+  /** 人在不在那一站：換站那天，兩邊都算。看不出來的不說。 */
+  const inTown = (s: Spot | undefined, n: number) => { const k = s ? spotStop(t, s) : null; return k === null || k === stopOn(t, n) || (n > 0 && k === stopOn(t, n - 1)) }
+  /** 搬去哪一天：人在那裡、有開、不擠、不遠，不放在移動日。 */
+  const roomier = (i: Item, from: number) => { const s = spotOf(t, i), ok = t.plan.map((_, n) => n).filter((n) => n !== from && t.plan[n]!.kind !== 'move' && t.plan[n]!.kind !== 'rest' && sights[n]!.length < cap && inTown(s, n) && open(s, n) && (!s?.at || spotAt(n).every((p) => kmApart(p, s.at!) <= 30))); return ok.sort((a, b) => sights[a]!.length - sights[b]!.length)[0] }
   const move = (i: Item, from: number, calls: Call[] = []): Finding['fix'] => { const to = roomier(i, from); return to === undefined ? undefined : { label: `${i.title}搬到第 ${to + 1} 天`, calls: [...calls, { name: 'item.move', input: { id: i.id, day: t.plan[to]!.id } }] } }
   const put = (f: Omit<Finding, 'fix'>, fix?: Finding['fix']) => out.push({ ...f, ...(fix ? { fix } : {}) })
   t.plan.forEach((d, n) => {
     const list = sights[n]!, moved = new Set<string>(), taken: number[] = []
+    const go = n < t.days - 1 ? moveOn(t, n) : null
+    if (go && d.kind !== 'move' && !d.items.some((i) => LOGI.test(i.title) && !/休息|午睡|明天|早餐|回房/.test(i.title))) { const at = free(d, 540); put({ id: `go:${d.id}`, day: n, kind: 'go', text: `這天要從${go.from.name}到${go.to.name}，還沒排移動` }, at ? { label: `${at} 加「搭車到${go.to.name}」`, calls: [{ name: 'item.add', input: { day: d.id, time: at, title: `搭車到${go.to.name}` } }] } : undefined) }
     for (const i of list) {
       const s = spotOf(t, i)
+      if (!inTown(s, n)) { moved.add(i.id); put({ id: `town:${i.id}`, day: n, kind: 'town', text: `${s!.name}在${t.stops[spotStop(t, s!)!]!.name}，這天人在${t.stops[stopOn(t, n)]!.name}` }, i.fixed ? undefined : move(i, n)); continue }
       if (open(s, n)) continue
       moved.add(i.id)
       // 整天對調：那天的重點也要有開，兩天都沒有訂好的事
@@ -60,4 +61,4 @@ export function review(t: Trip): Finding[] {
   return out
 }
 /** 還看不出來的事，要說清楚。 */
-export const reviewGaps = (t: Trip): string[] => { const used = t.spots.filter((s) => t.plan.some((d) => d.items.some((i) => i.title.includes(s.name)))); return [used.some((s) => !s.closed) || !used.length ? '公休' : '', used.some((s) => !s.at) || !used.length ? '遠近' : '', !t.start ? '星期幾' : ''].filter(Boolean) }
+export const reviewGaps = (t: Trip): string[] => { const used = t.spots.filter((s) => t.plan.some((d) => d.items.some((i) => i.title.includes(s.name)))); return [used.some((s) => !s.closed) || !used.length ? '公休' : '', used.some((s) => !s.at) || !used.length ? '遠近' : '', !t.start ? '星期幾' : '', t.stops.length > 1 && used.some((s) => spotStop(t, s) === null) ? '在哪一站' : ''].filter(Boolean) }

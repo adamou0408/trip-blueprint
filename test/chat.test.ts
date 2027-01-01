@@ -68,3 +68,15 @@ describe('說一段話就填好', () => {
     expect(askNext(blank)!.id).toBe('where'); expect(askNext(blank, ['where'])!.id).toBe('people'); expect(askNext(blank, ['where', 'people', 'when', 'cap'])).toBeNull(); expect(askNext(base)).toBeNull()
   })
 })
+
+describe('第一次用的人真的會說的話', () => {
+  const said = (x: string) => fill(x, createTrip({}, ctx()), '2027-01-01T08:00')
+  const of = (x: string, name: string) => said(x).calls.find((c) => c.name === name)?.input as Record<string, unknown> | undefined
+  it('帶爸媽和兩個小孩去冲绳，九月，兩個星期', () => {
+    const x = '我們夫妻帶爸媽和兩個小孩去冲绳海邊，九月，兩個星期，預算十萬'
+    expect(of(x, 'trip.setBasics')).toMatchObject({ elder: 2, kid: 2, month: 9, days: 14 }); expect(JSON.stringify(said(x).calls)).toContain('沖繩'); expect(of(x, 'cap.set')).toEqual({ cap: 100000 })
+  })
+  it('法國還沒有資料，排進路線並說清楚', () => {
+    const r = said('想去法國和瑞士十天'); expect(JSON.stringify(r.calls)).toContain('法國'); expect(r.notes.join()).toContain('還沒有資料')
+  })
+})

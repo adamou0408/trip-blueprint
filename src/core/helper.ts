@@ -1,6 +1,7 @@
 import { demoOffers, slotsOf } from './book'
 import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
+import { stopOn } from './legs'
 import { placeOf } from './places'
 import { scaffold } from './scaffold'
 import { specOf, spotGoal } from './spec'
@@ -21,22 +22,22 @@ export function fillDrafts(t: Trip): DraftIn[] {
   }
   // 景點只有範例裡走過的，不算查到，只拿來排初版；真的 AI 填這一格一定要附來源
   const have = new Set(t.spots.map((s) => s.name)), from = EXAMPLES.find((e) => near(t, e.stops))
-  const picks = (from?.spots ?? []).filter((s) => !have.has(s.name)).slice(0, Math.max(spotGoal(t) + 1, 4))
+  const picks = (from?.spots ?? []).flatMap((s) => { const near = townOf(t, from!, s.name); return near === null || have.has(s.name) ? [] : [{ ...s, near }] }).slice(0, Math.max(spotGoal(t) + 1, 4))
   if (todo.has('spots') && picks.length) out.push({
     field: 'spots', title: '可以去的地方', why: `從範例「${from!.name}」挑的，還沒查開放時間`,
-    options: picks.map((s) => ({ label: s.name, note: s.rain ? '下雨也能去' : '', calls: [{ name: 'spot.add', input: { name: s.name, kind: 'must', rain: s.rain, note: '範例挑的，開放時間還沒查' } }], sources: [] })),
+    options: picks.map((s) => ({ label: s.name, note: s.rain ? '下雨也能去' : '', calls: [{ name: 'spot.add', input: { name: s.name, kind: 'must', rain: s.rain, near: s.near, note: '範例挑的，開放時間還沒查' } }], sources: [] })),
   })
   for (const s of slotsOf(t)) if (todo.has(`offer:${s.id}`)) out.push({
     field: `offer:${s.id}`, title: s.name, why: '示範的選項和價格，不是真的查到的',
     options: demoOffers(t, s).map((o) => ({ label: o.title, note: o.note ?? '', calls: [{ name: 'offer.add', input: o }], sources: [] })),
   })
   if (todo.has('plan') && !t.plan.length && t.days > 1) {
-    const extra = todo.has('spots') ? picks.map((s, i): Spot => ({ id: `x${i}`, name: s.name, type: 'sight', kind: 'must', rain: s.rain, note: '' })) : []
+    const extra = todo.has('spots') ? picks.map((s, i): Spot => ({ id: `x${i}`, name: s.name, type: 'sight', kind: 'must', rain: s.rain, near: s.near, note: '' })) : []
     let n = 0
     const plan = scaffold({ ...t, spots: [...t.spots, ...extra] }, () => `d${n++}`)
     const easy = plan.filter((d) => d.kind === 'easy' || d.kind === 'rest').length
     out.push({
-      field: 'plan', title: `${t.days} 天的行程`, why: `抵達那天排鬆，${easy ? `中間有 ${easy} 天輕鬆或休息` : '每天只排一個重點'}。還沒算車程和公休`,
+      field: 'plan', title: `${t.days} 天的行程`, why: `抵達那天排鬆，${easy ? `中間有 ${easy} 天輕鬆或休半天` : '每天只排一個重點'}。還沒算車程和公休`,
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }
@@ -45,6 +46,13 @@ export function fillDrafts(t: Trip): DraftIn[] {
 /** 範例要真的去同一個城市才算，不然去東京會拿到沖繩的景點。 */
 function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
+}
+/** 範例裡那個景點在哪一站，換成這趟的站名；這趟沒有去那一站就是 null。 */
+function townOf(t: Trip, e: (typeof EXAMPLES)[number], name: string): string | null {
+  const n = e.days.findIndex((d) => d.title.includes(name) || d.items.some((i) => i.title.includes(name))), way = { stops: e.stops.map(([place, name, nights], i) => ({ id: `${i}`, place, name, nights })) }
+  if (n < 0) return e.stops.length > 1 && t.stops.length > 1 ? null : t.stops[0]!.name
+  const [place, town] = e.stops[stopOn(way, n)]!
+  return t.stops.find((s) => s.place === place && (place === 'taiwan' || place === 'dolomites' || s.name === town || s.name === placeOf(place).name))?.name ?? null
 }
 /** 要真的 AI 才查得到的格子。 */
 export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }
