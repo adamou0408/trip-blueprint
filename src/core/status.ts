@@ -1,6 +1,6 @@
 import { kidShareOf, perHead, sum } from './estimate'
 import { mustLeft } from './hopes'
-import { mustOpen, OPEN_STATIONS, openChecks, templateOf } from './template'
+import { mustOpen, OPEN_STATIONS, openChecks, stationName } from './template'
 import type { CostKey, Range, StationId, Trip } from './types'
 
 const KEYS: CostKey[] = ['food', 'wear', 'stay', 'move', 'ticket', 'other']
@@ -30,7 +30,7 @@ export function budget(t: Trip) {
 }
 export function statusOf(t: Trip) {
   const stations = OPEN_STATIONS.map((id) => ({
-    id, name: templateOf(t.template).stations.find((s) => s.id === id)!.name, status: t.steps[id].status, open: openChecks(t, id).length, must: mustOpen(t, id).length,
+    id, name: stationName(t.template, id), status: t.steps[id].status, open: openChecks(t, id).length, must: mustOpen(t, id).length,
   }))
   const done = stations.filter((s) => s.status === 'done').length
   // 要重新確認的先做，再來是還沒做的；略過的不再催

@@ -28,14 +28,14 @@ export function playExample(id: string, ctx: Ctx, until: StationId = 'ready'): T
       run('place.shortlist', { places: [main, ...others.slice(0, 2)] })
       for (const m of t.members) run('place.vote', { member: m.id, place: main })
       run('place.choose', { place: main, reason: e.decisions[0]!.reason })
-    },
-    needs() { run('groups.set', { groups: e.groups }) },
-    route() {
       run('stops.set', { stops: e.stops.map(([place, name, nights]) => ({ place, name, nights })) })
       run('groups.set', { groups: e.groups })
       run('trip.setStart', { start: '2027-07-02' })
       run('cap.set', { cap: e.cap })
+      const d = e.decisions.find((x) => x.station === 'route')
+      if (d) run('decision.add', { ...d, choice: d.choice.slice(0, 60) })
     },
+    needs() { run('groups.set', { groups: e.groups }) },
     book() {
       const p = planned({ plan: e.days.map((d) => ({ ...d, id: '', items: d.items.map((i) => ({ ...i, id: '', fixed: false })) })) } as unknown as Trip)
       for (const k of ['move', 'stay'] as CostKey[]) run('cost.set', { key: k, low: p[k] + (e.extra[k] ?? 0), status: 'booked', source: '虛構訂單' })

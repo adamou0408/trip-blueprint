@@ -36,7 +36,7 @@ export function fieldsOf(t: Trip): Field[] {
   return [
     { id: 'where', station: 'pick', name: '去哪裡', purpose: '後面每一格都跟著它走', format: '一到數個地方和各幾晚，照順序', source: false, who: 'ask', actions: ['place.choose', 'stops.set'], pick: 'one' },
     { id: 'people', station: 'pick', name: '誰去、幾天', purpose: '決定花費、走多快、要注意什麼', format: '大人、長輩、小孩各幾位，總共幾天', source: false, who: 'ask', actions: ['trip.setBasics'], pick: 'one' },
-    { id: 'when', station: 'route', name: '哪天出發', purpose: '票價、天氣、公休都看日期', format: '一個日期；可以給兩三個，說明差別', source: false, who: 'ask', actions: ['trip.setStart'], pick: 'one' },
+    { id: 'when', station: 'pick', name: '哪天出發', purpose: '票價、天氣、公休都看日期', format: '一個日期；可以給兩三個，說明差別', source: false, who: 'ask', actions: ['trip.setStart'], pick: 'one' },
     ...entryPlaces(t).map((p): Field => ({
       id: `entry:${p}`, station: 'needs', name: `${placeOf(p).name}入境規定`, purpose: '漏了就進不去', format: '簽證、可停留多久、護照要剩多久效期、出發前要辦的事。只用官方網站，查不到的那一項留空白', source: true, who: 'look', actions: ['entry.set'], pick: 'one',
       fits: (c) => input(c).place === p,
@@ -48,7 +48,7 @@ export function fieldsOf(t: Trip): Field[] {
     } }),
     cost('move', '交通花費', `全部人來回和當地交通的總額（台幣，低到高），給兩三種走法比較`),
     cost('stay', '住宿花費', '全部晚數的總額（台幣，低到高），給兩三個地區或住宿比較，寫離車站多遠、適不適合小孩'),
-    { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
+    { id: 'spots', station: 'sights', name: '景點和餐廳', purpose: '排每天行程的材料', format: '每個選項放一個地方，查到就填公休 closed（0 是星期日；天天開填空陣列）和位置 at（緯度、經度）。至少一個下雨也能去；確認出發那幾天有開；寫大概花多少、待多久', source: true, who: 'look', actions: ['spot.add'], pick: 'many', settles: 'sights' },
     { id: 'plan', station: 'daily', name: '每天行程', purpose: '照著走就能出門', format: '天數要剛好。抵達日排鬆，四天左右休一天，同一天的地方要近；每件事有時間，重點要有備案', source: false, who: 'look', actions: ['plan.fill'], pick: 'one', settles: 'daily' },
   ]
 }

@@ -6,7 +6,7 @@ import { query } from './store'
 
 const ICON: Record<Node['id'], string> = { where: 'pick', who: 'needs', days: 'daily', hopes: 'heart', cost: 'coin', missing: 'alert', talks: 'chat', steps: 'route', changes: 'log' }
 interface P { trip: Trip; go: (s: StationId) => void; people: () => void; log: () => void; cost: preact.ComponentChildren }
-/** 旅遊導圖：現在怎麼樣，不是要做的事；要做的在七步那一排。點一個看細節，也能全部攤開。 */
+/** 旅遊導圖：現在怎麼樣，不是要做的事；要做的在六步那一排。點一個看細節，也能全部攤開。 */
 export function Guide({ trip, go, people, log, cost }: P) {
   const [open, setOpen] = useState<Node['id'] | 'all' | null>(null)
   const nodes = query<Node[]>(trip, 'trip.overview').filter((n) => n.id !== 'steps')

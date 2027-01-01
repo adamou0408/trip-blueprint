@@ -6,7 +6,7 @@ import { festivalCard, festivalOf, festivalsIn } from '../core/festivals'
 import { placeOf } from '../core/places'
 import { fieldsOf } from '../core/spec'
 import type { statusOf } from '../core/status'
-import { OPEN_STATIONS, templateOf, tipOf } from '../core/template'
+import { OPEN_STATIONS, stationName, tipOf } from '../core/template'
 import type { StationId, Trip } from '../core/types'
 import { SIMULATED } from '../core/words'
 import { Icon, Scene } from './art'
@@ -17,7 +17,7 @@ import { Guide } from './guide'
 import { Hopes } from './hopes'
 import { Road } from './road'
 import { FestivalPage, Habits, SendLink, Share, SharedPage, TripCard, Where } from './share'
-import { Book, Daily, Needs, Pick, Ready, Route, Sights } from './stations'
+import { Book, Daily, Needs, Pick, Ready, Sights } from './stations'
 import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
 import { Breakdown } from './money'
@@ -27,12 +27,12 @@ import { AddLine, Fold } from './ui'
 import './style.css'
 
 type Status = ReturnType<typeof statusOf>
-const VIEWS = { needs: Needs, route: Route, book: Book, sights: Sights, daily: Daily, ready: Ready }
+const VIEWS = { needs: Needs, book: Book, sights: Sights, daily: Daily, ready: Ready }
 const sceneOf = (t: Trip) => placeOf(t.stops[0]?.place ?? 'taiwan').scene
 
-/** 要做的七步：點哪個就去哪個，隨時可以回來補。 */
+/** 要做的六步：點哪個就去哪個，隨時可以回來補。 */
 function Steps({ trip, s, go }: { trip: Trip; s: Status; go: (s: StationId) => void }) {
-  return <section class="card steps" aria-label="要做的七步"><h2 class="row"><span><Icon n="ready" />要做的七步</span><small>{s.done ? `完成 ${s.done} 步` : '還沒開始'}</small></h2>
+  return <section class="card steps" aria-label="要做的六步"><h2 class="row"><span><Icon n="ready" />要做的六步</span><small>{s.done ? `完成 ${s.done} 步` : '還沒開始'}</small></h2>
     <ol>{s.stations.map((x, i) => <li key={x.id}><button class={`${x.status} ${s.next?.id === x.id ? 'next' : ''}`} onClick={() => go(x.id)}><i>{x.status === 'done' ? <Icon n="check" size={20} /> : x.status === 'recheck' ? <Icon n="alert" size={20} /> : i + 1}</i><span>{x.name}</span><small class="sr">{{ todo: '還沒做', done: '做好了', skipped: '先跳過', recheck: '要重新確認' }[x.status]}</small></button></li>)}</ol>
     <p class="hint">{s.recheck.length ? '前面改過，紅色的再看一次就好' : '隨時可以補，也可以先跳過'}</p></section>
 }
@@ -73,15 +73,15 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
-    if (!trip.start) return go('route')
+    if (!trip.start) return go('pick')
     if (trip.plan.length !== trip.days) return go('daily')
     const left = OPEN_STATIONS.slice(0, -1).find((s) => !['done', 'skipped'].includes(trip.steps[s].status))
     if (left) return go(left)
     document.querySelector('.checks [aria-checked=false]')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
   return <>
-    <nav class="rail" aria-label="七步">{OPEN_STATIONS.map((s) => <button key={s} class={trip.steps[s].status} aria-current={s === id ? 'step' : undefined} aria-label={templateOf(trip.template).stations.find((x) => x.id === s)!.name} onClick={() => go(s)}><Icon n={s} size={20} /></button>)}</nav>
-    <h1 tabIndex={-1}><small>第 {i + 1} 步</small>{templateOf(trip.template).stations[i]!.name}</h1>
+    <nav class="rail" aria-label="六步">{OPEN_STATIONS.map((s) => <button key={s} class={trip.steps[s].status} aria-current={s === id ? 'step' : undefined} aria-label={stationName(trip.template, s)} onClick={() => go(s)}><Icon n={s} size={20} /></button>)}</nav>
+    <h1 tabIndex={-1}><small>第 {i + 1} 步</small>{stationName(trip.template, id)}</h1>
     {edit && trip.drafts.some((d) => at(d.field) === id) && <Desk trip={trip} only={id} />}
     {V ? <V trip={trip} edit={edit} /> : <Pick trip={trip} edit={edit} next={() => go(after)} />}
     {(id === 'sights' || (id === 'daily' && query<Status>(trip, 'trip.status').mustLeft > 0)) && <Hopes trip={trip} edit={edit} open />}

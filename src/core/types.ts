@@ -22,12 +22,12 @@ export type Costs = Partial<Record<CostKey, number>>
 /** 開車、找景點、跟著走 */
 export type Duty = 'drive' | 'scout' | 'follow'
 export interface Member { id: string; name: string; age: Age; needs: string[]; /** 先幫忙猜的需求，本人還沒說過 */ guessed?: string[]; duties?: Duty[] }
-export interface Stop { id: string; place: string; name: string; nights: number }
+export interface Stop { id: string; place: string; name: string; nights: number; /** 緯度、經度；沒有就照名字找 */ at?: [number, number] }
 export interface CostLine { range: Range; status: CostStatus; basis: string; source: string; checkedAt: string }
 export interface Decision {
   id: string; station: StationId; choice: string; rejected: string; reason: string; source: string; at: string; by: string
 }
-export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string; /** 從哪個願望來的 */ from?: string }
+export interface Spot { id: string; name: string; type: 'sight' | 'food'; kind: 'must' | 'maybe'; rain: boolean; note: string; /** 星期幾公休，0 是星期日；空的是天天開，沒寫是還沒查 */ closed?: number[]; /** 緯度、經度 */ at?: [number, number]; /** 從哪個願望來的 */ from?: string }
 /** 許願和參考來源：一句話、連結或截圖。level 由規劃者決定。 */
 export interface Hope {
   id: string; kind: 'hint' | 'link' | 'shot'; text: string; url: string

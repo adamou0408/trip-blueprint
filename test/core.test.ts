@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACTIONS, ActionError, blockers, catalog, confirm, createTrip, execute, preview, restoreCost, upgrade, type Ctx } from '../src/core/actions'
+import { findCity } from '../src/core/cities'
 import { CARE, CARE_CAT, CARES, hoursApart } from '../src/core/cares'
 import { compare, estimate } from '../src/core/estimate'
 import type { Versus } from '../src/core/versus'
@@ -57,7 +58,7 @@ describe('兩個入口用同一套功能', () => {
     expect(code(() => confirm(run(base, 'trip.rename', { name: '改名' }), p, ai))).toBe('stale')
   })
   it('一批裡有一項不行就全部不做', () => expect(code(() => preview(base, [...calls, { name: 'item.remove', input: { id: 'x' } }], ctx('planner', 'ai')))).toBe('invalid'))
-  it('AI 可以查現在狀況', () => expect((execute(base, 'trip.status', {}, ctx('viewer', 'ai')).result as any).done).toBe(5))
+  it('AI 可以查現在狀況', () => expect((execute(base, 'trip.status', {}, ctx('viewer', 'ai')).result as any).done).toBe(4))
 })
 
 describe('權限', () => {
@@ -84,7 +85,7 @@ describe('安全感', () => {
   const full = playExample('osaka', P)
   it('改了前面，後面要重新確認', () => {
     const t = run(full, 'trip.setStart', { start: '2027-08-01' })
-    expect(statusOf(t).recheck).toEqual(['日期與路線', '交通與住宿', '景點取捨', '每日行程', '出門前確認'])
+    expect(statusOf(t).recheck).toEqual(['交通與住宿', '景點取捨', '每日行程', '出門前確認'])
     expect(t.steps.pick.status).toBe('done')
   })
   it('每一種修改都能完整復原', () => {
@@ -95,7 +96,7 @@ describe('安全感', () => {
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
       ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { watch: { nap: 'must', walk: 'off' }, maxHours: 4 }], ['fact.set', { place: 'japan', key: 'air', tone: 'good', text: '沒有燒田' }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
-      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
+      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['stops.add', { place: 'italy', name: '羅馬' }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
       const back = run(run(full, name, input), 'trip.undo')
@@ -117,7 +118,7 @@ describe('安全感', () => {
     expect(code(() => run(t, 'station.confirm', { station: 'needs' }))).toBe('ok')
     expect(blockers(t, 'route')).toEqual(['還沒選出發日'])
     t = run(t, 'station.skip', { station: 'pick' })
-    expect(statusOf(t).skipped).toEqual(['挑國家'])
+    expect(statusOf(t).skipped).toEqual(['去哪裡'])
     expect(blockers(t, 'ready').join()).toContain('前面還有')
   })
   it('改了準備事項，舊的勾會清掉', () => {
@@ -303,7 +304,7 @@ describe('旅遊導圖', () => {
     const by = (t: Trip) => Object.fromEntries((execute(t, 'trip.overview', {}, P).result as Node[]).map((n) => [n.id, n]))
     const a = by(createTrip({}, P)); expect(Object.keys(a)).toHaveLength(9); expect(a.where!.tone).not.toBe('bad'); expect(a.cost!.value).toBe('先不估')
     const t = playExample('osaka', P), b = by(t)
-    expect(b.missing).toMatchObject({ tone: 'ok', go: null }); expect(b.steps!.value).toBe('完成 7 步，共 7 步'); expect(b.days!.lines).toHaveLength(7)
+    expect(b.missing).toMatchObject({ tone: 'ok', go: null }); expect(b.steps!.value).toBe('完成 6 步，共 6 步'); expect(b.days!.lines).toHaveLength(7)
     expect(by(run(t, 'check.set', { id: 'care.4', done: false })).missing).toMatchObject({ value: '1 件', tone: 'mid' })
     expect(by(run(t, 'hope.add', { text: '看鯨魚', level: 'must' })).hopes!.tone).toBe('bad')
   })
@@ -418,5 +419,42 @@ describe('黃燈和比一比', () => {
   it('查到的事實優先，換了月份就不算', () => {
     const t = run(fam, 'fact.set', { place: 'japan', key: 'typhoon', tone: 'good', text: '只去北海道，少有颱風' })
     expect(names(t, 'japan')).not.toContain('typhoon'); expect(names(run(t, 'trip.setBasics', { month: 9 }), 'japan')).toContain('typhoon')
+  })
+})
+
+describe('幫我排順', () => {
+  const on = (x: Partial<{ elder: number }> = {}) => run(run(run(createTrip({}, P), 'trip.setBasics', { days: 5, ...x }), 'place.choose', { place: 'japan' }), 'trip.setStart', { start: '2027-04-05' })
+  const plan = (t: Trip, ...days: [string, string[][]][]) => run(t, 'plan.fill', { days: days.map(([kind, items]) => ({ kind, title: '那天', items: items.map(([time, title]) => ({ time, title })) })) })
+  const list = (t: Trip) => (execute(t, 'plan.review', {}, P).result as { list: { id: string; kind: string; fix?: unknown }[]; gaps: string[] })
+  const lunch = ['12:00', '午餐']
+  it('碰到公休就換一天，改完沒事，一步就能復原', () => {
+    const t = plan(run(run(on(), 'spot.add', { name: '科學館', closed: [2] }), 'spot.add', { name: '城堡', closed: [] }), ['move', []], ['main', [['09:00', '科學館'], lunch]], ['main', [['09:00', '城堡'], lunch]], ['easy', []], ['move', []])
+    const f = list(t); expect(f.list.map((x) => x.kind)).toEqual(['closed'])
+    const ok = run(t, 'plan.fix', { ids: [f.list[0]!.id] }); expect(list(ok).list).toEqual([]); expect(strip(run(ok, 'trip.undo'))).toEqual(strip(t))
+  })
+  it('太遠、太趕、撞時間、沒吃飯都看得出來；已訂的不動', () => {
+    const t0 = ['A寺', 'B寺', 'C寺'].reduce((t, name, n) => run(t, 'spot.add', { name, closed: [], at: [35 + n, 135] }), on({ elder: 1 }))
+    const t = plan(t0, ['move', []], ['main', [['09:00', 'A寺'], ['09:00', 'B寺'], ['15:00', 'C寺']]], ['main', []], ['easy', []], ['move', []])
+    expect(new Set(list(t).list.map((x) => x.kind))).toEqual(new Set(['far', 'rush', 'clash', 'meal']))
+    const fixed = t.plan[1]!.items.reduce((x, i) => run(x, 'item.update', { id: i.id, fixed: true }), t)
+    expect(list(fixed).list.filter((x) => x.fix).map((x) => x.kind)).toEqual(['meal'])
+    const all = run(t, 'plan.fix', { ids: list(t).list.map((x) => x.id) }); expect(list(all).list.filter((x) => x.fix)).toEqual([])
+  })
+  it('沒有資料就說看不出來，不當成沒事', () => { const t = plan(run(on(), 'spot.add', { name: '公園' }), ['move', []], ['main', [['09:00', '公園'], lunch]], ['easy', []], ['easy', []], ['move', []]); expect(list(t)).toEqual({ list: [], gaps: ['公休', '遠近'] }) })
+})
+
+describe('去哪裡：一步做完，可以跑很多站', () => {
+  const jp = run(run(createTrip({}, P), 'trip.setBasics', { days: 9 }), 'place.choose', { place: 'japan' })
+  it('加站不多花天數；只寫國家的換成城市，同一國排在一起', () => {
+    let t = run(jp, 'stops.add', { place: 'japan', name: '東京' }); expect(t.stops.map((s) => [s.name, s.nights])).toEqual([['東京', 8]])
+    t = run(run(t, 'stops.add', { place: 'switzerland', name: '琉森' }), 'stops.add', { place: 'japan', name: '京都' })
+    expect(t.stops.map((s) => s.name)).toEqual(['東京', '京都', '琉森']); expect(t.days).toBe(9); expect(t.stops.reduce((n, s) => n + s.nights, 0)).toBe(8)
+    expect(t.costs.move!.range[0]).toBeGreaterThan(jp.costs.move!.range[0])
+  })
+  it('同名的城市讓人選，不猜', () => { expect(findCity('溫哥華').map((c) => c.place)).toEqual(['usa', 'canada']); expect(findCity('Kyoto').map((c) => c.name)).toEqual(['京都']); expect(findCity('不存在')).toEqual([]) })
+  it('以前走到一半的旅行照樣能用，舊的步驟名字也認得', () => {
+    const old = { ...jp, template: 1, steps: { ...jp.steps, route: { status: 'done' as const } } }
+    expect(statusOf(old).stations.map((s) => s.name)).toEqual(['去哪裡', '同行需求', '交通與住宿', '景點取捨', '每日行程', '出門前確認'])
+    expect(run(old, 'station.confirm', { station: 'route' }).steps.pick.status).toBe('done')
   })
 })

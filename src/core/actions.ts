@@ -11,11 +11,13 @@ import { overviewOf } from './overview'
 import { scaffold } from './scaffold'
 import { nowOf, weatherOf } from './road'
 import { CARE, CARES, isOff, oldCares } from './cares'
+import { review, reviewGaps } from './review'
 import { versus } from './versus'
+import { isWholeCountry } from './cities'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
-import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
+import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, stationName as nameOf, STATIONS, templateOf } from './template'
 import type { Age, Call, Care, CareSet, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
@@ -56,7 +58,8 @@ const count = (max: number) => z.number().int().min(0).max(max)
 const money = z.number().min(0).max(100_000_000)
 const date = z.union([z.literal(''), z.iso.date()])
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-const station = z.enum(OPEN_STATIONS as [StationId, ...StationId[]])
+/** 以前的「日期與路線」就是現在的「去哪裡」 */
+const station = z.enum(['route', ...OPEN_STATIONS] as [StationId, ...StationId[]]).transform((x): StationId => (x === 'route' ? 'pick' : x))
 const costKey = z.enum(['food', 'wear', 'stay', 'move', 'ticket', 'other'])
 const care = z.enum(CARES as [Care, ...Care[]])
 const costs = z.partialRecord(costKey, money)
@@ -69,6 +72,8 @@ const day = z.iso.date()
 const source = z.object({ title: text(80).min(1), url: z.url({ protocol: /^https$/ }).max(500), checkedAt: day })
 /** 草稿裡一次最多幾個；行程一整份算一個 */
 const callIn = z.object({ name: z.string().max(40), input: z.unknown() })
+/** 公休和位置，查到才寫 */
+const spotFacts = { closed: z.array(z.number().int().min(0).max(6)).max(7).optional(), at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() }
 const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
 }
@@ -330,12 +335,29 @@ export const ACTIONS: Record<string, Action> = {
   'trip.setStart': def({ title: '出發日', level: 'write', roles: PC, input: z.object({ start: date }), run(t, i) { t.start = i.start; touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
   'stops.set': def({
     title: '住哪裡、各幾晚', level: 'write', roles: PC, whole: () => ['stops', 'days'],
-    input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60) })).min(1).max(20) }),
+    input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60), /** 緯度、經度，地圖連線用 */ at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() })).min(1).max(20) }),
     run(t, i, ctx) {
       t.stops = i.stops.map((s) => ({ ...s, id: s.id ?? ctx.newId() }))
       t.days = t.stops.reduce((n, s) => n + s.nights, 0) + 1
       suggestGroups(t); reestimate(t); touch(t, 'route')
       return t.stops.map((s) => `${s.name} ${s.nights} 晚`).join('、')
+    },
+  }),
+  'stops.add': def({
+    title: '路線多一站', level: 'write', roles: PC, whole: () => ['stops', 'days'], input: z.object({ place: placeId, name: name.optional() }),
+    run(t, i, ctx) {
+      const s = { id: ctx.newId(), place: i.place, name: i.name ?? placeOf(i.place).name, nights: 1 }, whole = t.stops.find((x) => x.place === s.place && isWholeCountry(x))
+      if (t.stops.length >= 20) throw new ActionError('invalid', '最多 20 站')
+      // 原本只寫國家，現在知道是哪個城市，就換掉，不多一站
+      if (whole && !isWholeCountry(s)) { whole.name = s.name; delete whole.at; touch(t, 'route'); return `${placeOf(s.place).name}去${s.name}` }
+      // 天數先不變，從住最久的那一站分幾晚出來
+      const long = [...t.stops].sort((a, b) => b.nights - a.nights)[0]
+      if (long && long.nights > 1) { s.nights = Math.floor(long.nights / 2); long.nights -= s.nights }
+      const last = t.stops.findLastIndex((x) => x.place === s.place)
+      t.stops.splice(last < 0 ? t.stops.length : last + 1, 0, s)
+      t.days = t.stops.reduce((n, x) => n + x.nights, 0) + 1
+      suggestGroups(t); reestimate(t); touch(t, 'route')
+      return `多一站：${s.name} ${s.nights} 晚`
     },
   }),
   'cap.set': def({ title: '預算上限', level: 'write', roles: PC, input: z.object({ cap: money.nullable() }), run(t, i) { t.cap = i.cap; return i.cap === null ? '不設上限' : `上限 ${i.cap.toLocaleString('en-US')} 元` } }),
@@ -379,12 +401,12 @@ export const ACTIONS: Record<string, Action> = {
   // ── 景點取捨 ──
   'spot.add': def({
     title: '加景點或餐廳', level: 'write', roles: PC,
-    input: z.object({ name, type: z.enum(['sight', 'food']).default('sight'), kind: z.enum(['must', 'maybe']).default('maybe'), rain: z.boolean().default(false), note: text().default('') }),
+    input: z.object({ name, type: z.enum(['sight', 'food']).default('sight'), kind: z.enum(['must', 'maybe']).default('maybe'), rain: z.boolean().default(false), note: text().default(''), ...spotFacts }),
     run(t, i, ctx) { t.spots.push({ id: ctx.newId(), ...i }); touch(t, 'sights'); return `加入${i.name}` },
   }),
   'spot.update': def({
     title: '改景點或餐廳', level: 'write', roles: PC,
-    input: z.object({ id: z.string(), kind: z.enum(['must', 'maybe']).optional(), rain: z.boolean().optional(), note: text().optional() }),
+    input: z.object({ id: z.string(), kind: z.enum(['must', 'maybe']).optional(), rain: z.boolean().optional(), note: text().optional(), ...spotFacts }),
     run(t, { id, ...i }) { const s = find(t.spots, id, '景點'); Object.assign(s, i); touch(t, 'sights'); return `更新${s.name}` },
   }),
   'spot.remove': def({ title: '拿掉景點或餐廳', level: 'write', roles: PC, input: z.object({ id: z.string() }), run(t, i) { const s = find(t.spots, i.id, '景點'); t.spots = t.spots.filter((x) => x !== s); touch(t, 'sights'); return `拿掉${s.name}` } }),
@@ -398,6 +420,20 @@ export const ACTIONS: Record<string, Action> = {
       t.plan = scaffold(t, ctx.newId)
       touch(t, 'daily')
       return `排出 ${missing} 天的初版`
+    },
+  }),
+  'plan.review': def({ title: '行程順不順、怎麼改', level: 'read', roles: PC, input: none, run: (t) => ({ list: review(t), gaps: reviewGaps(t) }) }),
+  'plan.fix': def({
+    title: '照建議把行程改順', level: 'write', roles: PC, whole: () => ['plan'], input: z.object({ ids: z.array(z.string().max(80)).min(1).max(40) }),
+    run(t, i, ctx) {
+      const said: string[] = [], before = new Set(review(t).map((f) => f.id))
+      const fix = (id: string) => { const f = review(t).find((x) => x.id === id); if (!f?.fix) return; for (const c of f.fix.calls) { const { a, input } = resolve(c, ctx); a.run(t, input, ctx) } said.push(f.fix.label) }
+      // 改了一件，後面的建議可能變了，所以每次重新看
+      i.ids.forEach(fix)
+      // 搬過去之後才少了午餐或午睡，一起補上；人本來就看到、沒選的不動
+      if (said.length) for (const f of review(t)) if (!before.has(f.id) && (f.kind === 'meal' || f.kind === 'rest')) fix(f.id)
+      if (!said.length) throw new ActionError('stale', '行程已經改過，再看一次')
+      return said.join('、')
     },
   }),
   'plan.fill': def({
@@ -705,7 +741,7 @@ export const draftMoved = (t: Trip, d: Draft) => d.options.some((o) => o.calls.s
 export function draftEffect(t: Trip, d: Draft, option: number, ctx: Ctx): string[] | null {
   try { return batch(t, d.options[option]!.calls, { ...ctx, via: 'ai', newId: trial() }).summaries } catch { return null }
 }
-const stationName = (t: Trip, id: StationId) => templateOf(t.template).stations.find((s) => s.id === id)!.name
+const stationName = (t: Trip, id: StationId) => nameOf(t.template, id)
 
 export function lastUndoable(t: Trip): LogEntry | undefined {
   const undone = new Set(t.log.map((l) => l.undoes))
