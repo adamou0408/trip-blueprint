@@ -56,6 +56,11 @@ describe('旅途中臨時要改', () => {
     near('室內市集', '台南')
     expect(ask(t, at, 'rain').map((p) => p.id)).toEqual(['indoor', 'skip'])
   })
+  it('備案寫的地方當天已經排了，就不再提', () => {
+    let t = small(); const d = t.plan[1]!
+    t = run(t, 'item.update', { id: d.items[0]!.id, backup: '下雨就改去美術館。' }); t = run(t, 'item.update', { id: d.items[3]!.id, title: '美術館' })
+    expect(ask(t, `${D2}T08:40`, 'rain')[0]!.lines[0]!.now).toBe('室內市集')
+  })
   it('公休的不會提；訂好的不會動', () => {
     let t = small()
     // 2027-04-03 是星期六

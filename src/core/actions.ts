@@ -296,13 +296,20 @@ export const ACTIONS: Record<string, Action> = {
   // ── 挑國家 ──
   'trip.setBasics': def({
     title: '誰去、幾天、想要什麼', level: 'write', roles: PC, whole: (i) => (i.wishes ? ['wishes'] : []),
-    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wishes: z.array(wish).max(3), month: z.number().int().min(1).max(12).nullable() }).partial(),
+    input: z.object({ adult: count(30), elder: count(20), kid: count(30), days: z.number().int().min(1).max(60), wishes: z.array(wish).max(3), month: z.number().int().min(1).max(12).nullable(), /** 說得出是誰的需求，先帶入，標成猜的 */ needs: z.array(z.object({ age: z.enum(['adult', 'elder', 'kid']), need: z.enum(['走不久', '要午睡', '怕曬', '會暈車', '吃素', '要推車']), as: name.optional() })).max(12) }).partial(),
     run(t, i, ctx) {
       const have = { adult: 0, elder: 0, kid: 0 }
       for (const m of t.members) have[m.age]++
       const want = { adult: i.adult ?? have.adult, elder: i.elder ?? have.elder, kid: i.kid ?? have.kid }
       if (want.adult + want.elder < 1) throw new ActionError('invalid', '至少要有一位大人或長輩')
       resize(t, want, ctx)
+      const heard = (i.needs ?? []).flatMap((n) => {
+        const same = t.members.filter((m) => m.age === n.age), m = same.find((x) => x.name === n.as) ?? same.find((x) => x.name.startsWith(AGE_NAME[n.age])) ?? same[0]
+        if (!m || m.needs.includes(n.need)) return []
+        if (n.as && m.name.startsWith(AGE_NAME[n.age])) m.name = n.as
+        m.needs.push(n.need); m.guessed = [...(m.guessed ?? []), n.need]
+        return [`${m.name}${n.need}`]
+      })
       if (i.days && i.days !== t.days) {
         t.days = i.days
         // 晚數跟著天數走，差額放在最後一站
@@ -311,8 +318,8 @@ export const ACTIONS: Record<string, Action> = {
       }
       if (i.wishes) t.wishes = [...new Set(i.wishes)]
       if (i.month !== undefined) t.month = i.month
-      suggestGroups(t); reestimate(t); touch(t, 'pick')
-      return `${t.members.length} 人、${t.days} 天`
+      suggestGroups(t); reestimate(t); touch(t, Object.keys(i).every((k) => k === 'needs') ? 'needs' : 'pick')
+      return [`${t.members.length} 人、${t.days} 天`, ...heard].join('、')
     },
   }),
   'trip.setCares': def({

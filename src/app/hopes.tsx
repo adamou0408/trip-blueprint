@@ -6,7 +6,7 @@ import { Icon } from './art'
 import { useDraft } from './draft'
 import { dropShots, saveShot } from './shots'
 import { Shot, SortCard } from './sort'
-import { act, query, sortAi, toast } from './store'
+import { act, brainOf, fillAi, isReal, query, sortAi, toast } from './store'
 import { AddLine, Fold } from './ui'
 import { Mic } from './voice'
 
@@ -31,7 +31,7 @@ function Row({ trip, h, edit }: { trip: Trip; h: ReturnType<typeof hopeList>[num
     {h.shot && <Shot id={h.shot} />}
     {h.url && <a class="open" href={h.url} target="_blank" rel="noreferrer noopener"><Icon n="link" size={18} />{host}</a>}
     {h.quote && h.quote !== h.text && <p class="quote">{h.quote}</p>}
-    {edit && waiting && (can ? <button class="wide" onClick={sortAi}><Icon n="chat" />幫我整理</button> : h.url ? <p class="hint">網頁要接上真的 AI 才讀得到。先把裡面的字複製，貼進來就能整理。</p> : null)}
+    {edit && waiting && (can ? <button class="wide" onClick={sortAi}><Icon n="chat" />幫我整理</button> : h.url && !h.shot && isReal(brainOf(trip)) ? <button class="wide" disabled={brainOf(trip)!.running} onClick={() => void fillAi(trip, `sort:${h.id}`)}><Icon n="chat" />{brainOf(trip)!.running ? 'Claude 正在看' : '請 Claude 看這個網頁'}</button> : h.url ? <p class="hint">網頁要接上真的 AI 才讀得到。先把裡面的字複製，貼進來就能整理。</p> : null)}
     {edit && <>
       <Levels value={h.level} set={(level) => act('hope.update', { id: h.id, level })} />
       {places.length > 0 && <div class="chips">{places.map((p) => <button key={p.id} onClick={() => (trip.shortlist.length === 3 ? toast('最多留三個，先拿掉一個') : act('place.shortlist', { places: [...trip.shortlist, p.id] }))}><Icon n="pick" size={18} />候選：{p.name}</button>)}</div>}

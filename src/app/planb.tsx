@@ -39,7 +39,7 @@ export function PlanB({ trip, sky, at, edit, ahead = false }: { trip: Trip; sky:
     {!ahead && <div class="whys" role="group" aria-label="計畫有變">{!(warn && !why && !just) && <button aria-pressed={why === 'rain'} onClick={() => setWhy(why === 'rain' ? null : 'rain')}><Icon n="umbrella" size={22} />下雨了</button>}<button aria-pressed={why === 'tired'} onClick={() => setWhy(why === 'tired' ? null : 'tired')}><Icon n="rest" size={22} />有人累了</button></div>}
     {why && <div class="card plans">{top ? <>
       <Row p={top} first />
-      <button class="primary wide" onClick={() => use(top)}><Icon n="check" />{edit ? '就這個' : '提議這個'}</button>
+      <button class="wide yes" onClick={() => use(top)}><Icon n="check" />{edit ? '就這個' : '提議這個'}</button>
       {rest.length > 0 && <details class="bestmore"><summary>還有 {rest.length} 種改法<Icon n="next" size={18} /></summary>{rest.map((p) => <button key={p.id} onClick={() => use(p)}><Row p={p} /></button>)}</details>}
       <p class="fine">照規則從你們的行程挑的，還不是 AI 想的{edit && '。改了可以復原'}</p></> : <p class="hint">{why === 'rain' ? '今天剩下的不怕雨，或已經訂好了，不用改。' : '剩下的都訂好了，沒有能改的。'}</p>}
       {ahead && <button class="text" onClick={() => setWhy(null)}>先不改</button>}</div>}

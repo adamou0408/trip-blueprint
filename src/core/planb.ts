@@ -31,10 +31,10 @@ const then = (backup: string, when: RegExp) => { const s = backup.split(/[。；
 /** 下雨時這件事可以換成什麼。 */
 function indoor(t: Trip, i: Item, here: number, date: string, used: Set<string>): { title: string; note: string } | null {
   const free = (s: Spot | undefined): s is Spot => !!s && s.rain && open(s, date) && !used.has(s.name) && !i.title.includes(s.name)
-  // 在別站的不提；看不出在哪一站的，只有人自己寫成備案才用
+  // 在別站的、當天已經排的不提；看不出在哪一站的，只有人自己寫成備案才用
   const near = (s: Spot) => spotStop(t, s) === here, away = (s: Spot | undefined) => { const k = s ? spotStop(t, s) : null; return k !== null && k !== here }
   const named = spotOf(t, i.backup)
-  if (away(named)) return pick()
+  if (away(named) || (named && used.has(named.name))) return pick()
   if (free(named)) return { title: named.name, note: '原本就排好的備案，下雨也能去' }
   const said = then(i.backup, /雨/)
   if (said && !(named && !open(named, date))) return { title: said, note: '原本就寫好的雨天備案' }

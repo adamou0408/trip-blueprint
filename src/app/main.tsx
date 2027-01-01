@@ -23,7 +23,7 @@ import { Chat } from './chat'
 import { code, setCode, who } from './cloud'
 import { Breakdown } from './money'
 import { Table } from './table'
-import { act, clock, deleteTrip, exportTrip, fillStep, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
+import { act, clock, deleteTrip, exportTrip, fillStep, hideSaved, isLinked, lookOf, myId, newTrip, openExample, openFestival, openTrip, query, setAs, toast, useStore } from './store'
 import { AddLine, Fold } from './ui'
 import './style.css'
 import './festive.css'
@@ -75,7 +75,8 @@ function StationView({ trip, id, edit, go }: { trip: Trip; id: StationId; edit: 
   const i = OPEN_STATIONS.indexOf(id), after = OPEN_STATIONS[i + 1] ?? null
   const tip = tipOf(trip, id), at = (f: string) => fieldsOf(trip).find((x) => x.id === f)?.station
   // AI 先填：走到這一步就看得到填好的草稿，採用了才算
-  useEffect(() => { if (edit) fillStep(trip, id) }, [id])
+  useEffect(() => { hideSaved() }, [id])
+  useEffect(() => { if (edit) fillStep(trip, id) }, [id, trip.plan.length])
   const pend = edit && trip.drafts.some((d) => d.options.length && at(d.field) === id && !ownScreen(d.field))
   /** 出門前還缺的，直接帶過去補 */
   const fix = () => {
@@ -131,11 +132,11 @@ function Festivals() {
   return <><h2>跟著節慶去</h2><div class="months" role="group" aria-label="幾月">{[null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((x) => <button key={x} aria-pressed={m === x} onClick={() => setM(x)}>{x ? `${x} 月` : '接下來'}</button>)}</div>
     {list.length ? <div class="fest" key={m}>{list.map((f) => { const c = festivalCard(f); return <button key={f.id} onClick={() => openFestival(f)}><Scene kind={placeOf(f.place).scene} seed={f.id} look={f.look} /><Where abroad={c.abroad} where={c.where} /><b>{f.name}</b><small>{c.dates}，{f.days} 天</small></button> })}</div> : <p class="hint">這個月還沒有收集到節慶。</p>}</>
 }
-function Home({ trips, cloud }: { trips: Trip[]; cloud: boolean }) {
+function Home({ trips, cloud, ai }: { trips: Trip[]; cloud: boolean; ai: boolean }) {
   const [pass, setPass] = useState(code())
   const [tidy, setTidy] = useState(false)
   const [sure, setSure] = useState('')
-  const fakes = SIMULATED.filter((x) => !(x.local && cloud && pass))
+  const fakes = SIMULATED.filter((x) => !(cloud && pass && (x.local || (x.ai && ai))))
   return <>
     <header class="welcome"><Scene kind="sea" seed="home" /><h1>旅行藍圖</h1><p>第一次去，也能放心出門</p></header>
     <button class="primary wide big" onClick={() => void newTrip()}><Icon n="plus" size={28} />開始一趟旅行</button>
@@ -178,7 +179,7 @@ function App() {
     {trip && <p class={`saved ${s.saved ? 'show' : ''}`} role="status">{s.saved && <><Icon n="check" size={16} /><span>存好了：{s.saved.text}</span>{s.saved.id && edit && <button onClick={() => act('trip.undo', { id: s.saved!.id })}>復原</button>}</>}</p>}
     {s.waiting > 0 && <p class="warn" role="status"><Icon n="cloud" />{s.waiting} 個修改還沒傳上去，連上網會自動傳</p>}
     {s.unsaved && <p class="warn" role="alert"><Icon n="alert" />手機空間不足，剛才的修改沒有存到。先匯出行程。</p>}
-    <main>{!trip ? <Home trips={s.trips} cloud={s.cloud} /> : me && !co ? <Family key={me.id} trip={trip} me={me} join={() => setCo(true)} /> : at ? <StationView key={at} trip={trip} id={at} edit={edit} go={setAt} /> : <TripHome key={trip.id} trip={trip} go={setAt} edit={edit} boss={boss} tab={tab} setTab={setTab} log={() => setLog(true)} />}</main>
+    <main>{!trip ? <Home trips={s.trips} cloud={s.cloud} ai={s.ai} /> : me && !co ? <Family key={me.id} trip={trip} me={me} join={() => setCo(true)} /> : at ? <StationView key={at} trip={trip} id={at} edit={edit} go={setAt} /> : <TripHome key={trip.id} trip={trip} go={setAt} edit={edit} boss={boss} tab={tab} setTab={setTab} log={() => setLog(true)} />}</main>
     {s.link && <SendLink {...s.link} />}
     {log && trip && <History trip={trip} edit={edit} boss={boss} close={() => setLog(false)} />}
     <p class={`toast ${s.toast ? 'show' : ''}`} role="status">{s.toast}</p>

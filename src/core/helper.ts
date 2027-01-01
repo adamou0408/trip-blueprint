@@ -40,7 +40,7 @@ export function fillDrafts(t: Trip): DraftIn[] {
     const plan = scaffold({ ...t, spots: [...t.spots, ...extra] }, () => `d${n++}`)
     const easy = plan.filter((d) => d.kind === 'easy' || d.kind === 'rest').length
     out.push({
-      field: 'plan', title: `${t.days} 天的行程`, why: `抵達那天排鬆，${easy ? `中間有 ${easy} 天輕鬆或休半天` : '每天只排一個重點'}。還沒算車程和公休`,
+      field: 'plan', title: `${t.days} 天的行程`, why: `${['抵達那天排鬆', easy ? `中間有 ${easy} 天輕鬆或休半天` : '', plan.some((d) => d.title.includes('、')) ? '地方多，有幾天排兩個' : ''].filter(Boolean).join('，')}。還沒算車程和公休`,
       options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
     })
   }
@@ -55,6 +55,12 @@ export function fillDrafts(t: Trip): DraftIn[] {
 function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
 }
+/** 截圖只在人的手機上，伺服器看不到，不要讓它交「查不到」。 */
+export const onlyShot = (t: Trip, field: string) => field.startsWith('sort:') && !!t.hopes.find((h) => `sort:${h.id}` === field)?.shot
+/** 每一餐在「每天行程」另外按，不和其他的混在一起查。 */
+export const MEALS = 'meal:'
+export const canLook = (t: Trip, only = '') => specOf(t, true).filter((f) => toLook(t, f, only))
+export const toLook = (t: Trip, f: { id: string; who: string; state: string }, only = '') => !onlyShot(t, f.id) && f.who === 'look' && (f.state === 'empty' || f.state === 'estimate') && f.id.startsWith(MEALS) === (only === MEALS)
 /** 範例裡那個景點在哪一站，換成這趟的站名；這趟沒有去那一站就是 null。 */
 function townOf(t: Trip, e: (typeof EXAMPLES)[number], name: string): string | null {
   const n = e.days.findIndex((d) => d.title.includes(name) || d.items.some((i) => i.title.includes(name))), way = { stops: e.stops.map(([place, name, nights], i) => ({ id: `${i}`, place, name, nights })) }
