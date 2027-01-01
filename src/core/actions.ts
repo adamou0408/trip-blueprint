@@ -18,11 +18,11 @@ import { review, reviewGaps } from './review'
 import { versus } from './versus'
 import { whereBoard } from './where'
 import { isWholeCountry, landOf } from './cities'
-import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
+import { chosenOf, noCodes, OFFER_BASIS, offerCost, openSlots, slotsOf, suggested } from './book'
 import { COST_NAME, WISH_WORD } from './words'
 import { MAX_DRAFTS } from './ids'
 import { shareOf } from './share'
-import { isSortField, sortField } from './sort'
+import { asideOf, isSortField, sortField } from './sort'
 import { boardError, pickOf } from './best'
 import { kindOf, topicAt } from './topics'
 import { savings, savingView } from './saving'
@@ -284,7 +284,7 @@ export const ACTIONS: Record<string, Action> = {
     run(t, i, ctx) {
       const h = find(t.hopes, i.id, '願望')
       if (t.spots.some((s) => s.name === i.name)) throw new ActionError('invalid', `${i.name}已經在清單裡`)
-      t.spots.push({ id: ctx.newId(), name: i.name, type: i.type, kind: h.level === 'must' ? 'must' : 'maybe', rain: false, note: '', from: h.id })
+      t.spots.push({ id: ctx.newId(), name: i.name, type: i.type, kind: h.level === 'must' ? 'must' : 'maybe', rain: false, note: asideOf(h.quote), from: h.id })
       touch(t, 'sights')
       return `加入${i.name}`
     },
@@ -486,6 +486,16 @@ export const ACTIONS: Record<string, Action> = {
       const rest = t.offers.filter((x) => x.slot === s.id && x !== o).map((x) => x.title).join('、').slice(0, 200)
       if (rest) t.decisions.push({ id: ctx.newId(), station: 'book', choice: o.title, rejected: rest, reason: o.note, source: o.url, at: ctx.now(), by: ctx.actor.name })
       return `${s.name}：選${o.title}`
+    },
+  }),
+  'offer.takeAll': def({
+    title: '還沒選的交通住宿都照推薦', level: 'human', roles: PC, input: none,
+    run(t, _i, ctx) {
+      if (t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
+      const list = suggested(t)
+      if (!list.length) throw new ActionError('invalid', '沒有可以照推薦的')
+      for (const x of list) { const { a, input } = resolve(x.call, ctx); a.run(t, input, ctx) }
+      return `交通住宿照推薦選了 ${list.length} 段`
     },
   }),
   'offer.book': def({
@@ -1026,6 +1036,9 @@ export function blockers(t: Trip, s: StationId): string[] {
   if (!t.stops.length) out.push('先選一個地方')
   if ((s === 'route' || s === 'ready') && !t.start) out.push('還沒選出發日')
   if ((s === 'daily' || s === 'ready') && t.plan.length !== t.days) out.push(`行程有 ${t.plan.length} 天，旅行是 ${t.days} 天`)
+  // 直接填了總額的也算處理過
+  const unpicked = s === 'book' ? openSlots(t).filter((x) => { const c = t.costs[x.kind]; return !c || c.status === 'estimate' || c.basis === OFFER_BASIS }).length : 0
+  if (unpicked) out.push(`還有 ${unpicked} 段沒選`)
   const wanted = s === 'daily' ? mustLeft(t) : []
   if (wanted[0]) out.push(`「${hopeTitle(wanted[0]).slice(0, 10)}」${wanted.length > 1 ? `等 ${wanted.length} 個` : ''}一定要的還沒排`)
   if (s === 'ready') {

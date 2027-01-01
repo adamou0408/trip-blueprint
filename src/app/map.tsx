@@ -16,7 +16,7 @@ const PIN: Record<string, [number, number]> = {
 }
 const EUROPE = ['italy', 'dolomites', 'switzerland'], FAR = [...EUROPE, 'usa', 'canada']
 const X = (lon: number, k: number) => ((((lon + 30) % 360) + 360) % 360) * k, Y = (lat: number, k: number) => (90 - lat) * k
-const WORD = { ok: '沒有特別要注意', mid: '有要注意的事', bad: '官方橙色警示', out: '這次不適合' }
+const WORD = { ok: '要注意的不多', mid: '要注意的比較多', bad: '官方橙色警示', out: '這次不適合' }
 const toneOf = (c: Candidate) => (c.match === 'none' ? 'out' : c.tone)
 const hoursOf = (list: Candidate[]) => { const h = list.flatMap((c) => c.place.hours ?? []); return h.length ? Math.min(...h) === Math.max(...h) ? `${h[0]} 時` : `${Math.min(...h)}–${Math.max(...h)} 時` : '' }
 

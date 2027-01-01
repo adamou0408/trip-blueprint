@@ -27,7 +27,7 @@ export function BestOne({ title, board, icon, accept, choose, strict, extra }: {
     {top && accept && <button class={strict ? 'wide' : 'primary wide'} aria-label={`${title}就用${top.name}`} onClick={accept}><Icon n="check" />就這個</button>}
     <details class="bestmore"><summary>看過 {board.options.length} 種{rest.length > 0 && '，其他為什麼沒選'}<Icon n="next" size={18} /></summary>
       {top && <Marks list={top.marks} />}{top && extra?.(top)}
-      <ul class="bestrest">{rest.map((o) => <li key={o.id} class={o.no ? 'cannot' : ''}><Icon n={icon(o.id)} size={24} /><div><b>{o.name}{o.no && <em>{strict ? '用不到' : '不行'}</em>}</b><p>{o.no || o.why}</p><Numbers o={o} /><Marks list={o.marks} /></div>{choose && !(strict && o.no) && <button class={o.no ? 'text' : ''} aria-label={`${title}${strict ? '用' : '改成'}${o.name}`} onClick={() => choose(o)}>{o.no ? '還是選' : strict ? '用這個' : '改這個'}</button>}{extra?.(o)}</li>)}</ul>
+      <ul class="bestrest">{rest.map((o) => <li key={o.id} class={o.no ? 'cannot' : ''}><Icon n={icon(o.id)} size={24} /><div><b>{o.name}{o.no && <em>{strict ? '用不到' : '不行'}</em>}</b><p>{o.no || o.why}</p><Numbers o={o} /><Marks list={o.marks} /></div>{choose && !(strict && o.no) && <button class={o.no ? 'text' : ''} aria-label={`${title}${strict ? '用' : '改成'}${o.name}`} onClick={() => choose(o)}>{o.no ? '還是選' : strict ? '就這個' : '改這個'}</button>}{extra?.(o)}</li>)}</ul>
     </details>
   </article>
 }

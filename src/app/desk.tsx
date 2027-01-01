@@ -57,7 +57,7 @@ export function Desk({ trip, go, only }: { trip: Trip; go?: (s: StationId) => vo
       {single ? <Detail trip={trip} d={d} n={0} /> : <div class="opts">{d.options.map((o, n) => <div key={n} class={c.includes(n) ? 'on' : ''}><button aria-pressed={c.includes(n)} onClick={() => put(d, n)}><span class="box">{c.includes(n) && <Icon n="check" size={18} />}</span><span><b>{o.label}</b>{o.note && <small>{o.note}</small>}</span></button>{many(d) ? <Sources list={o.sources} /> : <Detail trip={trip} d={d} n={n} />}</div>)}</div>}
       {d.why && <p class="hint">{d.why}</p>}
     </article> })}
-    {list.length > 0 ? <button class="primary wide big" disabled={!picks.length} onClick={() => { if (act('draft.accept', { picks, sure: picks.some((p) => moved(list.find((d) => d.id === p.id)!)) })) setPick({}) }}><Icon n="check" size={28} />採用{picks.length ? `這 ${picks.length} 件` : '，先選一個'}</button>
+    {list.length > 0 ? <button class="primary wide big" disabled={!picks.length} onClick={() => { if (act('draft.accept', { picks, sure: picks.some((p) => moved(list.find((d) => d.id === p.id)!)) })) setPick({}) }}><Icon n="check" size={28} />{picks.length > 1 ? `${picks.length} 件都照推薦` : picks.length ? '就這個' : '先選一個'}</button>
       : can.length > 0 && !brain?.running && <button class="primary wide big" onClick={() => void fillAi(trip)}><Icon n="chat" size={28} />{live ? 'Claude 上網查' : 'AI 先幫我填'} {can.length} 件</button>}
     {!only && brain?.running && <p class="tip" role="status"><Icon n="clock" size={20} />Claude 正在上網查，查好一批放一批。可以先去做別的</p>}
     {!list.length && can.length > 0 && !brain?.running && <p class="hint">{[...new Set(can.map((d) => (d.field.startsWith('offer:') ? '交通和住宿' : d.title)))].join('、')}。填好給你看過才算數</p>}

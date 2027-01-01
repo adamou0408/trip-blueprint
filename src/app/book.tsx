@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
-import { chosenOf, fresh, handled, isGround, linksOf, offerBoard, orphans, readReceipt, slotsOf, wayOffer, type Slot } from '../core/book'
+import { choicesOf, chosenOf, fresh, handled, isGround, linksOf, offerBoard, openSlots, orphans, readReceipt, slotsOf, suggested, takeCall, type Slot } from '../core/book'
 import { fillDrafts } from '../core/helper'
-import type { Draft, Offer, Trip } from '../core/types'
+import type { Offer, Trip } from '../core/types'
 import { ON_SPOT } from '../core/ride'
 import { Icon } from './art'
 import { BestOne } from './best'
@@ -13,19 +13,19 @@ import { AddLine, wan } from './ui'
 const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
 const when = (s: Slot) => (s.from ? `${md(s.from)}${s.to === s.from ? '' : ` 到 ${md(s.to)}`}` : '日期還沒定')
 const refund = (o: Pick<Offer, 'refund' | 'until'>) => (o.refund === 'free' ? `${o.until ? `${md(o.until)} 前` : ''}免費取消` : o.refund === 'no' ? '不能退' : '能不能退還沒查')
-type Row = Pick<Offer, 'title' | 'price' | 'mins' | 'refund' | 'until' | 'note' | 'url' | 'ride' | 'best' | 'why' | 'no' | 'sim' | 'checkedAt'> & { key: string; old: boolean; choose: () => void; drop?: () => void }
 
-/** 交通住宿一段一段來：只打開現在要處理的那一段，其他收成一行。 */
+/** 交通住宿一次照推薦；想看哪一段再點開，選好的點開就能去訂。 */
 export function Slots({ trip, edit }: { trip: Trip; edit: boolean }) {
   const slots = slotsOf(trip), lost = orphans(trip), [open, setOpen] = useState<string | null>(null)
-  const pending = (s: Slot) => { const o = chosenOf(trip, s.id); return !o || !fresh(o, s) }
-  const now = open ?? (slots.find(pending) ?? slots.find((s) => !handled(chosenOf(trip, s.id))))?.id
+  const left = openSlots(trip), best = suggested(trip), bulk = edit && best.length > 1
+  const now = open ?? (bulk ? '' : left[0]?.id)
   const ready = slots.filter((s) => handled(chosenOf(trip, s.id))).length
   return <section class="card slots" aria-label="交通和住宿"><h2 class="row"><span><Icon n="book" />一段一段訂</span><small>訂好 {ready}/{slots.length}</small></h2>
     {!trip.start && <p class="hint">先選出發日，才查得到班次和空房</p>}
     {lost.map((o) => <div class="lostone" key={o.id}><p class="warn"><Icon n="alert" size={18} />行程改過，「{o.title}」訂的是 {md(o.from)}，記得去改或取消</p>{edit && <button class="text" onClick={() => act('offer.drop', { id: o.id })}>處理好了，拿掉</button>}</div>)}
-    {slots.map((s) => { const o = chosenOf(trip, s.id), on = s.id === now, ok = o && fresh(o, s); return <article key={s.id} class={`${on ? 'on' : ''} ${o && ok ? o.state : ''}`}>
-      <button class="head" aria-expanded={on} onClick={() => setOpen(on ? '' : s.id)}><Icon n={s.kind === 'stay' ? 'stay' : s.fly ? 'plane' : 'move'} size={24} /><span><b>{s.name}</b><small>{when(s)}{ok && o && `，${o.title}`}</small></span><em>{!o ? '還沒選' : !ok ? '日期改了' : o.state === 'booked' ? <><Icon n="check" size={16} />訂好了</> : handled(o) ? '不用訂' : '選好了'}</em></button>
+    {bulk && <>{best.some((x) => x.sim) && <p class="demo">有示範的選項，不是真的查到的</p>}<button class="primary wide" onClick={() => { if (act('offer.takeAll')) setOpen(null) }}><Icon n="check" />{best.length} 段都照推薦</button></>}
+    {slots.map((s) => { const o = chosenOf(trip, s.id), top = best.find((x) => x.slot.id === s.id), on = s.id === now, ok = o && fresh(o, s); return <article key={s.id} class={`${on ? 'on' : ''} ${o && ok ? o.state : ''}`}>
+      <button class="head" aria-expanded={on} onClick={() => setOpen(on ? '' : s.id)}><Icon n={s.kind === 'stay' ? 'stay' : s.fly ? 'plane' : 'move'} size={24} /><span><b>{s.name}</b><small>{when(s)}{ok && o ? `，${o.title}` : top && !on ? `，推薦${top.name}` : ''}</small></span><em>{!o ? '還沒選' : !ok ? '日期改了' : o.state === 'booked' ? <><Icon n="check" size={16} />訂好了</> : handled(o) ? '不用訂' : '去訂'}</em></button>
       {on && <One key={`${s.id}${o?.id}`} trip={trip} s={s} edit={edit} next={() => setOpen(null)} />}
     </article> })}
   </section>
@@ -33,28 +33,23 @@ export function Slots({ trip, edit }: { trip: Trip; edit: boolean }) {
 function One({ trip, s, edit, next }: { trip: Trip; s: Slot; edit: boolean; next: () => void }) {
   const got = chosenOf(trip, s.id), d = trip.drafts.find((x) => x.field === `offer:${s.id}`), [more, setMore] = useState(false)
   const links = linksOf(trip, s), ok = got && fresh(got, s)
-  const mine: Row[] = trip.offers.filter((o) => o.slot === s.id && o !== got).map((o) => ({ ...o, key: o.id, old: !fresh(o, s), choose: () => { if (act('offer.pick', { id: o.id })) setMore(false) }, drop: () => act('offer.drop', { id: o.id }) }))
-  const rows = [...fromDraft(d, next), ...mine], live = rows.filter((r) => !r.old)
+  const rows = choicesOf(trip, s), live = rows.filter((r) => !r.old)
   if (got && ok && !more) return <Chosen trip={trip} s={s} o={got} edit={edit} news={!!d?.options.length && got.price === null} others={got.state === 'picked' && (rows.length > 0 || edit) ? () => setMore(true) : undefined} done={next} />
-  const ground = isGround(s), board = offerBoard(trip, s, rows.map((r) => ({ ...r, id: r.key })))
-  const take = (id: string) => { const r = rows.find((x) => x.key === id); if (r) r.choose(); else if (act('offer.add', wayOffer(s, id, board))) setMore(false) }
+  const ground = isGround(s), board = offerBoard(trip, s, rows)
+  const take = (id: string) => { const c = takeCall(trip, s, id, board); if (act(c.name, c.input)) { setMore(false); if (c.name === 'draft.accept') next() } }
   const brain = brainOf(trip), real = isReal(brain), can = edit && !rows.length && (real ? !!trip.start : fillDrafts(trip).some((x) => x.field === `offer:${s.id}`))
   return <div class="body">
     {(s.a === '目的地' || s.b === '目的地') && <p class="hint">先到「去哪裡」寫哪個城市，才查得準</p>}
     {live.some((r) => r.sim) && <p class="demo">示範的選項，不是真的查到的</p>}
     {!rows.length && d && !d.options.length && <p class="hint">AI 查過，查不到：{d.why}</p>}
     {ground && edit && <DriveAsk trip={trip} />}
-    {(ground || rows.length > 0) && <BestOne title={s.name} board={board} icon={(id) => (ground ? rideIcon(rows.find((r) => r.key === id)?.ride ?? id) : s.kind === 'stay' ? 'stay' : 'plane')} accept={edit ? () => take(board.pick) : undefined} choose={edit ? (o) => { if (rows.find((r) => r.key === o.id)?.old) toast('日期改過，要重查'); else take(o.id) } : undefined}
-      extra={(o) => { const drop = rows.find((r) => r.key === o.id)?.drop; return edit && drop && <button class="text" aria-label={`拿掉${o.name}`} onClick={drop}><Icon n="trash" size={18} /></button> }} />}
+    {(ground || rows.length > 0) && <BestOne title={s.name} board={board} icon={(id) => (ground ? rideIcon(rows.find((r) => r.id === id)?.ride ?? id) : s.kind === 'stay' ? 'stay' : 'plane')} accept={edit ? () => take(board.pick) : undefined} choose={edit ? (o) => { if (rows.find((r) => r.id === o.id)?.old) toast('日期改過，要重查'); else take(o.id) } : undefined}
+      extra={(o) => { const kept = trip.offers.some((x) => x.id === o.id); return edit && kept && <button class="text" aria-label={`拿掉${o.name}`} onClick={() => act('offer.drop', { id: o.id })}><Icon n="trash" size={18} /></button> }} />}
     {can && <button class="primary wide" disabled={!!brain?.running} onClick={() => void fillAi(trip, `offer:${s.id}`)}><Icon n="chat" />{brain?.running ? 'Claude 正在查' : real ? 'Claude 上網找選項' : 'AI 幫我找選項'}</button>}
     <p class="hint outs">自己找：{links.map((l) => <a key={l.name} href={l.url} target="_blank" rel="noreferrer">{l.name}<Icon n="link" size={16} /></a>)}</p>
     {edit && <AddLine label={`我找到的${s.kind === 'stay' ? '住宿' : '班次'}`} draft={`offer-${s.id}`} placeholder={s.kind === 'stay' ? '住宿名字，例如海邊民宿' : '例如：早上的直飛'} onAdd={(title) => { const r = act('offer.add', { slot: s.id, title }); return r }} />}
     {more && <button class="text" onClick={() => setMore(false)}>不換了</button>}
   </div>
-}
-/** AI 交的草稿直接放進這一段比；選了才算數。 */
-function fromDraft(d: Draft | undefined, next: () => void): Row[] {
-  return (d?.options ?? []).flatMap((o, n) => { const i = o.calls.find((c) => c.name === 'offer.add')?.input as Partial<Offer> | undefined; return i ? [{ key: `${d!.id}-${n}`, title: i.title ?? o.label, price: i.price ?? null, mins: i.mins ?? null, refund: i.refund ?? '', until: i.until ?? '', note: i.note ?? '', url: i.url || (o.sources[0]?.url ?? ''), ride: i.ride, best: i.best, why: i.why, no: i.no, checkedAt: o.sources[0]?.checkedAt ?? d!.at.slice(0, 10), ...(d!.sim ? { sim: true as const } : {}), old: false, choose: () => { if (act('draft.accept', { picks: [{ id: d!.id, options: [n] }] })) next() } }] : [] })
 }
 function Chosen({ trip, s, o, edit, news, others, done }: { trip: Trip; s: Slot; o: Offer; edit: boolean; news?: boolean; others?: (() => void) | undefined; done: () => void }) {
   const [back, setBack] = useState(false), links = linksOf(trip, s, o.ride), onspot = o.state === 'picked' && ON_SPOT.includes(o.ride ?? ''), to = o.url && !o.sim ? [{ name: '這個選項的網頁', url: o.url }, ...links] : links

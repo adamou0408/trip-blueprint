@@ -1,3 +1,4 @@
+import { busyDays, paceOf } from './pace'
 import { placeOf } from './places'
 import type { Shared } from './share'
 import type { Day } from './types'
@@ -40,7 +41,7 @@ export function glance(x: Seen): Glance {
   for (const s of must) if (dayOf(s.name) >= 0) add(s.name, dayOf(s.name))
   x.plan.forEach((d, i) => { if (d.kind === 'main') add(d.title, i) })
   for (const s of [...must, ...x.spots]) add(s.name, dayOf(s.name))
-  const busy = x.plan.filter((d) => d.kind === 'main' || d.kind === 'move').length, n = Math.max(1, x.plan.length)
+  const busy = busyDays(x.plan)
   const { kid, elder } = x.party, has = (g: string) => x.groups.includes(g)
   const countries = [...new Set(x.stops.map((s) => placeOf(s.place).name))]
   const fit: Glance['fit'] = []
@@ -53,6 +54,6 @@ export function glance(x: Seen): Glance {
   return {
     abroad: x.stops.some((s) => s.place !== 'taiwan'),
     where: countries.length === 1 ? [...new Set([countries[0]!, ...x.stops.map((s) => s.name)])].slice(0, 3) : countries, fit, best,
-    pace: busy / n > 0.8 ? 3 : busy / n > 0.55 ? 2 : 1, paceWhy: `${x.plan.length} 天裡有 ${x.plan.length - busy} 天輕鬆或休息`,
+    pace: paceOf(x.plan), paceWhy: `${x.plan.length} 天裡有 ${x.plan.length - busy} 天輕鬆或休息`,
   }
 }

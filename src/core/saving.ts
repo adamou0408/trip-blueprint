@@ -27,10 +27,12 @@ const week = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay()
 const inCity = <T>(o: Record<string, T>, name: string): [string, T] | null => Object.entries(o).find(([k]) => name.includes(k)) ?? null
 /** 省得多的在前；比較累的打折；示範的排在有依據的後面，沒有金額的再後面。 */
 const score = (save: Range | null, ease: number, sim = false) => (save ? ((save[0] + save[1]) / 2) * ease * (sim ? 1e-6 : 1) : -1)
-const make = (way: SavingWay, id: string, name: string, o: Partial<Saving>, ease = 1): Saving => ({ way, id, name, no: '', price: null, save: null, mins: null, known: o.save ? 'estimate' : 'none', marks: [], plus: [], calls: [], ref: '', ...o, minus: o.minus ?? [o.sim ? '價格是示範的，查到真的再比' : o.save ? '省得比較少' : '還沒查到能省多少'], score: score(o.save ?? null, ease, o.sim) })
+const make = (way: SavingWay, id: string, name: string, o: Partial<Saving>, ease = 1): Saving => ({ way, id, name, no: '', price: null, save: null, mins: null, known: o.save ? 'estimate' : 'none', marks: [], plus: [], calls: [], ref: '', ...o, minus: o.minus ?? [o.sim ? '價格是示範的，查到真的再比' : o.save ? '省得比較少' : '還沒查到能省多少'], score: score(o.save ?? null, ease, o.sim) - (o.sim && !o.save ? 1 : 0) })
 const cannot = (way: SavingWay, no: string) => make(way, way, WAYS[way], { no })
 const slow = (t: Trip) => t.members.some((m) => m.age !== 'adult' || m.needs.includes('走不久'))
 const taiwan = (t: Trip) => t.stops.every((s) => s.place === 'taiwan')
+/** 有人走不久，每天多坐車、多走路的就不推薦。 */
+const tired = (t: Trip) => t.members.some((m) => m.needs.includes('走不久')), FAR = /多坐|遠一站|走 (?:1\d|[2-9]\d) 分/, TOO_FAR = '每天要多走多坐車，有人走不久'
 /** 出發前要記得買的，用期限提醒；同名的換掉，不會重複。 */
 const remind = (t: Trip, title: string, date: string, ifMissed: string): Call[] => [...t.deadlines.filter((d) => d.title === title).map((d) => ({ name: 'deadline.remove', input: { id: d.id } })), { name: 'deadline.add', input: { title, date, ifMissed } }]
 
@@ -84,14 +86,15 @@ function stay(t: Trip): Saving {
       const less = got.price! - o.price!, sim = !!(o.sim || got.sim), stiff = o.refund !== 'free' && got.refund === 'free'
       const from: Source | undefined = o.url && !sim ? { title: o.title, url: o.url, checkedAt: o.checkedAt } : undefined
       return make('stay', `stay:${o.id}`, `${s.b.split(',')[0]}改住${o.title}`, {
-        save: [less, less], ...(from ? { known: 'checked' as const } : {}), ...(sim ? { sim: true as const } : {}), calls: [{ name: 'offer.pick', input: { id: o.id } }], ref: o.id, plus: [`比${got.title}便宜`, ...(o.note ? [o.note] : [])], ...(stiff && !sim ? { minus: ['省錢，但不能免費取消'] } : {}),
+        save: sim ? null : [less, less], ...(tired(t) && FAR.test(`${o.title}${o.note}`) ? { no: TOO_FAR } : {}), ...(from ? { known: 'checked' as const } : {}), ...(sim ? { sim: true as const } : {}), calls: [{ name: 'offer.pick', input: { id: o.id } }], ref: o.id, plus: [`${sim ? '示範的價格' : ''}比${got.title}便宜`, ...(o.note ? [o.note] : [])], ...(stiff && !sim ? { minus: ['省錢，但不能免費取消'] } : {}),
         marks: [...(from ? [{ text: '這個價格的來源', known: 'checked' as const, src: from }] : sim ? [{ text: '示範的價格，不是真的查到的', known: 'estimate' as const }] : []), ...(stiff ? [{ text: '不一定能免費取消，先看清楚', known: 'rule' as const, tone: 'bad' as const }] : []), { text: '離車站遠不遠，先看地圖', known: 'none' as const }],
       }, ease * (stiff ? 0.6 : 1))
     })
-  }).sort((a, b) => b.score - a.score)
+  }).sort((a, b) => +!!a.no - +!!b.no || b.score - a.score)
   if (swaps[0]) return swaps[0]
   const w = data.ward, free = slots.find((s) => s.b.includes(w.city) && !chosenOf(t, s.id)), nights = slots.reduce((n, s) => n + s.nights, 0), est = t.costs.stay
   if (free) {
+    if (tired(t)) return cannot('stay', TOO_FAR)
     const title = `${w.to.map(([n]) => n).join('或')}的旅館`, off = w.to.map(([, p]) => 1 - +p! / +w.from[1]!), each = est?.status === 'estimate' ? est.range.map((n) => (n * free.nights) / nights) : null
     return make('stay', `stay:${free.id}`, `住${title}`, {
       save: each && money(each[0]! * Math.min(...off), each[1]! * Math.max(...off)), ref: title, calls: [{ name: 'offer.add', input: { slot: free.id, title, note: `平均比${w.from[0]}便宜，每天多坐一段車`, url: w.url } }], plus: [`平均比${w.from[0]}便宜 ${off.map((n) => Math.round(n * 100)).sort((a, b) => a - b).join('–')}%`],

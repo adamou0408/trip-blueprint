@@ -22,16 +22,19 @@ const WHO = /^(?:我們|我们|我|大家|小孩子?|孩子|爸媽|爸妈|長輩
 const LEAD = /^(?:然後|然后|再|還|还|也|就|最後|最后|先|另外|順便|顺便|有空|有時間|有时间|可以考慮|可以考虑|可以|或許|或许|備案|备案|一定要|一定得|必[須须]|絕對要|绝对要|想要|想|要|希望|推薦|推荐|必(?=[去吃看玩買买訪访逛])|的話|的话|[:：，\s])+/
 const GO = /^(?:去|到|逛逛|參觀|参观|前往|走走)(?=.{2,})/
 const TAIL = /(?:真的|很|超級?|非常|也|都)*(?:好吃|好玩|漂亮|好看|推薦|推荐|不錯|不错|非去不可|非吃不可)*[吧啊喔哦呢啦了\s。.!！?？~～]*$/
-const KEEP = 30
+const KEEP = 30, ASIDE = /[（(【\[][^（(【\[）)】\]]*[）)】\]]/g
+/** 原文括號裡寫的，例如「阿嬤要無障礙」。日期那種只有星期的不算。 */
+export const asideOf = (quote = '') => (quote.replace(HEAD, '').match(ASIDE) ?? []).map((s) => s.slice(1, -1).trim()).filter(Boolean).join('，').slice(0, 80)
 
 /** 從一段話或別人的行程裡挑出地方和想做的事。skipped 是看起來不算願望的句數。 */
 export function pickOut(raw: string): { list: Found[]; skipped: number } {
   const list: Found[] = []; let skipped = 0
   for (const line of raw.replace(URLS, '\n').replace(EMOJI, ' ').split('\n')) {
-    const listed = LISTED.test(line), parts = line.split(/[、，,。；;！!？?→⇒>＞|｜]+|\s+(?:-|–|—)\s+|還有|还有|然後|然后|以及|接著|接着/).filter((s) => s.trim())
+    // 括號裡的是備註：先收起來再切，才不會被切斷或弄丟
+    const aside: string[] = [], listed = LISTED.test(line), parts = line.replace(ASIDE, (m) => `\uE000${aside.push(m) - 1}\uE001`).split(/[、，,。；;！!？?→⇒>＞|｜]+|\s+(?:-|–|—)\s+|還有|还有|然後|然后|以及|接著|接着/).filter((s) => s.trim())
     for (const p of parts) {
-      const quote = p.trim()
-      const s = quote.replace(HEAD, '').replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '').replace(/[「」『』"“”]/g, '').trim()
+      const quote = p.replace(/\uE000(\d+)\uE001/g, (_, k) => aside[+k]!).trim()
+      const s = quote.replace(HEAD, '').replace(ASIDE, '').replace(/[「」『』"“”]/g, '').trim()
       if (!s) continue
       if (LOGISTIC.test(s) || /\d{6,}/.test(s)) { skipped++; continue }
       const level = MUST.test(s) ? 'must' : MAYBE.test(s) ? 'ref' : 'want'
