@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2027-01-01",
+  "rules": {
+    "japan": { "visa": "免簽", "stay": "90 天", "passport": "回國前有效就可以", "todo": "", "sources": [["外交部領事事務局：日本", "https://www.boca.gov.tw/sp-foof-countrycp-01-29-77969-02-1.html"], ["日本外務省：免簽國家", "https://www.mofa.go.jp/mofaj/toko/visa/tanki/novisa.html"]] },
+    "korea": { "visa": "免簽", "stay": "90 天", "passport": "至少 6 個月", "todo": "填入境卡；電子版 1/6 前維護，先填紙本", "sources": [["外交部領事事務局：韓國", "https://www.boca.gov.tw/sp-foof-countrycp-01-1-6256a-02-1.html"], ["外交部領事事務局：韓國（釜山）", "https://www.boca.gov.tw/sp-foof-countrycp-01-2-aff61-02-1.html"]] },
+    "hongkong": { "visa": "要先上網登記，免費", "stay": "30 天", "passport": "至少 6 個月", "todo": "登記後兩個月內有效，可用兩次；要在台灣出生等條件", "sources": [["香港入境事務處", "https://www.immd.gov.hk/hkt/services/visas/pre-arrival_registration_for_taiwan_residents.html"]] },
+    "thailand": { "visa": "免簽", "stay": "30 天", "passport": "至少 6 個月", "todo": "先上網填數位入境卡（TDAC）", "sources": [["外交部領事事務局：泰國", "https://www.boca.gov.tw/sp-foof-countrycp-01-24-dec45-02-1.html"]] },
+    "vietnam": { "visa": "要先辦電子簽證", "stay": "最多 90 天", "passport": "比簽證到期日多 30 天以上", "todo": "審核約 3 到 7 個工作天，早點辦", "sources": [["外交部領事事務局：越南", "https://www.boca.gov.tw/sp-foof-countrycp-01-8-f4a19-02-1.html"]] },
+    "singapore": { "visa": "免簽", "stay": "30 天", "passport": "至少 6 個月", "todo": "登機前 72 小時內填電子入境卡", "sources": [["外交部領事事務局：新加坡", "https://www.boca.gov.tw/sp-foof-countrycp-01-10-fa952-02-1.html"]] },
+    "malaysia": { "visa": "免簽", "stay": "30 天", "passport": "", "todo": "抵達前 3 天內填數位入境卡（MDAC）", "sources": [["外交部領事事務局：馬來西亞", "https://www.boca.gov.tw/sp-foof-countrycp-01-23-a7372-02-1.html"]] },
+    "italy": { "visa": "免簽", "stay": "申根區合計，180 天內最多 90 天", "passport": "離開申根區時還有 3 個月以上", "todo": "", "sources": [["外交部領事事務局：義大利", "https://www.boca.gov.tw/sp-foof-countrycp-01-53-ca74a-02-1.html"]] },
+    "switzerland": { "visa": "免簽", "stay": "申根區合計，180 天內最多 90 天", "passport": "離開申根區時還有 3 個月以上", "todo": "", "sources": [["外交部領事事務局：瑞士", "https://www.boca.gov.tw/sp-foof-countrycp-01-71-9a9e2-02-1.html"]] },
+    "usa": { "visa": "免簽，但要先辦 ESTA", "stay": "90 天", "passport": "涵蓋停留期間，要晶片護照", "todo": "ESTA 約 40 美元，出發前辦好", "sources": [["外交部領事事務局：美國", "https://www.boca.gov.tw/sp-foof-countrycp-01-102-4dd30-02-1.html"]] },
+    "canada": { "visa": "免簽，搭飛機要先辦 eTA", "stay": "最長 6 個月", "passport": "至少 6 個月", "todo": "eTA 7 加元，只在官方網站辦", "sources": [["外交部領事事務局：加拿大", "https://www.boca.gov.tw/sp-foof-countrycp-01-114-68ecc-02-1.html"], ["加拿大政府：申請 eTA", "https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta/apply.html"]] }
+  }
+}

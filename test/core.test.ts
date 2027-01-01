@@ -93,7 +93,7 @@ describe('安全感', () => {
       ['hope.add', { text: '看海', level: 'must' }], ['hope.update', { id: full.hopes[0]!.id, level: 'ref' }], ['hope.pick', { id: full.hopes[0]!.id, name: '新景點' }], ['hope.remove', { id: full.hopes[0]!.id }],
       ['member.duty', { member: full.members[1]!.id, duties: ['scout'] }], ['trip.reply', { member: full.members[1]!.id, ok: true }], ['item.mark', { id: i.id, state: 'skip' }], ['member.invite', { member: full.members[1]!.id }],
       ['check.set', { id: 'pick.1', done: false }], ['trip.setCares', { cares: ['visa'], maxHours: 4 }], ['trip.setBasics', { month: 2, wishes: ['snow'] }], ['cost.kid', { key: 'food', share: 1 }], ['item.move', { id: i.id, day: full.plan[1]!.id, time: '09:00' }],
-      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
+      ['proposal.add', { text: '改走慢一點', on: d.id }], ['trip.settle', { done: true }], ['entry.set', { place: 'japan', visa: '免簽' }], ['trip.setPassport', { passport: '日本' }], ['plan.fill', { days: full.plan.map((d) => ({ kind: d.kind, title: d.title, items: [] })) }], ['draft.submit', { drafts: [{ field: 'when', title: '日期', options: [] }] }], ['trip.restore', { to: full.log[3]!.id, version: full.version }], ['stops.set', { stops: [{ place: 'japan', name: '東京', nights: 2 }] }],
     ]
     for (const [name, input] of edits) {
       const back = run(run(full, name, input), 'trip.undo')

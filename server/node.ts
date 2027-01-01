@@ -35,7 +35,7 @@ const env: Env = { DB: postgres(borrow), TEST_CODE: process.env.TEST_CODE }
 
 const server = createServer(async (q, s) => {
   try {
-    const raw = new URL(q.url ?? '/', 'http://x').pathname
+    const { pathname: raw, search } = new URL(q.url ?? '/', 'http://x')
     if (!raw.startsWith('/api/')) {
       const path = raw === '/' ? '/index.html' : raw, f = files.get(path)
       s.writeHead(f ? 200 : 404, { 'content-type': (f && TYPE[extname(path)]) || 'text/plain', 'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
@@ -45,9 +45,13 @@ const server = createServer(async (q, s) => {
     const parts: Buffer[] = []
     let size = 0
     for await (const b of q) { size += b.length; if (size > MAX_BODY * 4) { s.writeHead(413, { connection: 'close' }); s.end(); return } parts.push(b) }
-    const r = await handle(new Request(`http://x${raw}`, { method: q.method, headers: q.headers as Record<string, string>, body: parts.length ? Buffer.concat(parts) : undefined }), env)
+    const r = await handle(new Request(`http://x${raw}${search}`, { method: q.method, headers: q.headers as Record<string, string>, body: parts.length ? Buffer.concat(parts) : undefined }), env)
     s.writeHead(r.status, Object.fromEntries(r.headers))
-    s.end(await r.text())
+    // AI 連線的回應可能一段一段來，收到就送；對方離開就停
+    const out = r.body?.getReader()
+    s.on('close', () => void out?.cancel().catch(() => {}))
+    for (let x = await out?.read(); x && !x.done; x = await out!.read()) s.write(x.value)
+    s.end()
   } catch (e) { console.error('unexpected', e instanceof Error ? e.name : 'error'); if (!s.headersSent) s.writeHead(500); s.end() }
 }).listen(Number(process.env.PORT ?? 3000), process.env.HOST ?? '0.0.0.0', () => console.log(`ready: http://localhost:${process.env.PORT ?? 3000}`))
 process.on('SIGTERM', () => server.close(() => void end().then(() => process.exit(0))))

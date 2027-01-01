@@ -2,6 +2,7 @@ export const AGE_WORD = { adult: '大人', elder: '長輩', kid: '小孩' } as c
 /** 還沒接上真的東西的地方。換成真的就從這裡拿掉。 */
 export const SIMULATED: { what: string; now: string; real: string; /** 存到伺服器的旅行已經是真的 */ local?: true }[] = [
   { what: 'AI 對話', now: '只認得幾種說法', real: 'Claude' },
+  { what: 'AI 先填草稿', now: '入境規定是查好的，景點借用範例，行程照規則排', real: 'Claude 上網查' },
   { what: '天氣', now: '編出來的', real: '氣象資料' },
   { what: '邀請家人', now: '在這支手機上切換身分', real: '存到雲端就能傳連結', local: true },
   { what: '分享連結', now: '只能在這裡預覽', real: '存到雲端就能傳連結', local: true },

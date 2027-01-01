@@ -1,0 +1,45 @@
+import { HOME_PASSPORT, knownEntry } from './entry'
+import { EXAMPLES } from './examples'
+import { placeOf } from './places'
+import { scaffold } from './scaffold'
+import { specOf, spotGoal } from './spec'
+import type { Call, Source, Spot, Trip } from './types'
+
+export interface DraftIn { field: string; title: string; why: string; options: { label: string; note: string; calls: Call[]; sources: Source[] }[] }
+/**
+ * 模擬的 AI：不連外，只用手上查好的資料和排程規則，把缺的格子先填成草稿。
+ * 真的 AI 走同一個「填好草稿」功能，之後直接替換。手上沒有資料的就不填。
+ */
+export function fillDrafts(t: Trip): DraftIn[] {
+  const todo = new Set(specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound').map((f) => f.id)), out: DraftIn[] = []
+  for (const id of todo) {
+    if (!id.startsWith('entry:') || t.passport !== HOME_PASSPORT) continue
+    const place = id.slice(6), k = knownEntry(place), title = `${placeOf(place).name}入境規定`
+    out.push(k ? { field: id, title, why: '以台灣護照為準，出發前再點官網看一次', options: [{ label: k.rule.visa, note: '', calls: [{ name: 'entry.set', input: { place, ...k.rule } }], sources: k.sources }] }
+      : { field: id, title, why: '沒找到官方網站寫的規定，不猜。請直接問航空公司或當地官方', options: [] })
+  }
+  // 景點只有範例裡走過的，不算查到，只拿來排初版；真的 AI 填這一格一定要附來源
+  const have = new Set(t.spots.map((s) => s.name)), from = EXAMPLES.find((e) => near(t, e.stops))
+  const picks = (from?.spots ?? []).filter((s) => !have.has(s.name)).slice(0, Math.max(spotGoal(t) + 1, 4))
+  if (todo.has('spots') && picks.length) out.push({
+    field: 'spots', title: '可以去的地方', why: `從範例「${from!.name}」挑的，還沒查開放時間`,
+    options: picks.map((s) => ({ label: s.name, note: s.rain ? '下雨也能去' : '', calls: [{ name: 'spot.add', input: { name: s.name, kind: 'must', rain: s.rain, note: '範例挑的，開放時間還沒查' } }], sources: [] })),
+  })
+  if (todo.has('plan') && !t.plan.length && t.days > 1) {
+    const extra = todo.has('spots') ? picks.map((s, i): Spot => ({ id: `x${i}`, name: s.name, type: 'sight', kind: 'must', rain: s.rain, note: '' })) : []
+    let n = 0
+    const plan = scaffold({ ...t, spots: [...t.spots, ...extra] }, () => `d${n++}`)
+    const easy = plan.filter((d) => d.kind === 'easy' || d.kind === 'rest').length
+    out.push({
+      field: 'plan', title: `${t.days} 天的行程`, why: `抵達那天排鬆，${easy ? `中間有 ${easy} 天輕鬆或休息` : '每天只排一個重點'}。還沒算車程和公休`,
+      options: [{ label: '照這樣排', note: '', calls: [{ name: 'plan.fill', input: { days: plan.map((d) => ({ kind: d.kind, title: d.title, note: d.note, items: d.items.map(({ id: _i, fixed: _f, ...i }) => i) })) } }], sources: [] }],
+    })
+  }
+  return out
+}
+/** 範例要真的去同一個城市才算，不然去東京會拿到沖繩的景點。 */
+function near(t: Trip, stops: [string, string, number][]) {
+  return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
+}
+/** 要真的 AI 才查得到的格子。 */
+export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }

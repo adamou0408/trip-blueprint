@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { diff, revert } from './diff'
 import { compare, estimate, legsOf, relax } from './estimate'
 import { DUTY, mineOf } from './duty'
+import { entryKey, HOME_PASSPORT } from './entry'
+import { fieldsOf, specOf } from './spec'
 import { hopeList, hopeState, hopeTitle, LEVEL_NAME, mustLeft, unplaced, urlIn } from './hopes'
 import { PLACES, PLACES_BASIS, PLACES_CHECKED_AT, placeOf } from './places'
 import { overviewOf } from './overview'
@@ -12,15 +14,16 @@ import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
 import { checksFor, isMust, LATEST_TEMPLATE, mustOpen, OPEN_STATIONS, openChecks, prepChecks, STATIONS, templateOf } from './template'
-import type { Age, Care, Change, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
+import type { Age, Call, Care, Change, Draft, LogEntry, Member, Role, StationId, Trip, Via, Wish } from './types'
 
 /**
  * 功能清單：畫面按鈕和 AI 都只能透過這裡讀寫行程。
  * read  查詢，直接回答
  * write 可復原的修改；AI 要先列出差異，人確認後才執行
- * human 只能由人在畫面上操作（邀請、分享、匯出），AI 看不到也叫不動
+ * draft 只放進「等人決定」的草稿，行程不變；AI 可以直接做
+ * human 只能由人在畫面上操作（邀請、分享、匯出、定案、採用草稿），AI 看不到也叫不動
  */
-export type Level = 'read' | 'write' | 'human'
+export type Level = 'read' | 'write' | 'draft' | 'human'
 export interface Actor { id: string; name: string; role: Role }
 export interface Ctx { actor: Actor; via: Via; now: () => string; newId: () => string }
 export class ActionError extends Error {
@@ -60,6 +63,10 @@ const placeId = z.enum(PLACES.map((p) => p.id) as [string, ...string[]])
 const dayKind = z.enum(['move', 'main', 'easy', 'rest'])
 const level = z.enum(['must', 'want', 'ref'])
 const none = z.object({})
+const day = z.iso.date()
+const source = z.object({ title: text(80).min(1), url: z.url({ protocol: /^https$/ }).max(500), checkedAt: day })
+/** 草稿裡一次最多幾個；行程一整份算一個 */
+const callIn = z.object({ name: z.string().max(40), input: z.unknown() })
 const itemFields = {
   time, title: name, why: text(), cost: costs, prep: z.array(name).max(20), onDay: z.array(name).max(20), backup: text(), fixed: z.boolean(),
 }
@@ -328,6 +335,20 @@ export const ACTIONS: Record<string, Action> = {
     title: '小孩怎麼算', level: 'write', roles: PC, input: z.object({ key: costKey, share: z.number().min(0).max(1).nullable() }),
     run(t, i) { if (i.share === null) delete t.kidShare[i.key]; else t.kidShare[i.key] = i.share; reestimate(t); return `小孩的${COST_NAME[i.key]}${i.share === null ? '回到預設' : i.share === 0 ? '不算' : i.share === 1 ? '和大人一樣' : `算大人的 ${Math.round(i.share * 100)}%`}` },
   }),
+  'entry.set': def({
+    title: '記下一國的入境規定', level: 'write', roles: PC,
+    input: z.object({ place: placeId, visa: text(60).min(1), stay: text(60).default(''), passport: text(60).default(''), todo: text(120).default('') }),
+    run(t, { place, ...i }, ctx) {
+      const k = entryKey(place)
+      if (k === 'taiwan') throw new ActionError('invalid', '台灣不用入境')
+      t.entry[k] = { ...i, checkedAt: ctx.now().slice(0, 10) }
+      return `${placeOf(k).name}入境：${i.visa}${i.stay && `，${i.stay}`}`
+    },
+  }),
+  'trip.setPassport': def({
+    title: '拿哪一國的護照', level: 'write', roles: PC, input: z.object({ passport: text(30).min(1) }),
+    run(t, i) { if (i.passport !== t.passport) { t.passport = i.passport; t.entry = {}; t.drafts = t.drafts.filter((d) => !d.field.startsWith('entry:')); touch(t, 'needs') } return `${i.passport}護照` },
+  }),
   'deadline.add': def({
     title: '加一個期限', level: 'write', roles: PC, input: z.object({ title: name, date: z.iso.date(), ifMissed: text().default('') }),
     run(t, i, ctx) { t.deadlines.push({ id: ctx.newId(), ...i }); t.deadlines.sort((a, b) => a.date.localeCompare(b.date)); return `期限：${i.title}` },
@@ -356,6 +377,18 @@ export const ACTIONS: Record<string, Action> = {
       t.plan = scaffold(t, ctx.newId)
       touch(t, 'daily')
       return `排出 ${missing} 天的初版`
+    },
+  }),
+  'plan.fill': def({
+    title: '一次排好每一天', level: 'write', roles: PC, whole: () => ['plan', 'days', 'stops', 'start'],
+    input: z.object({ days: z.array(z.object({ kind: dayKind, title: name, note: text().default(''), items: z.array(z.object(itemFields).partial({ why: true, cost: true, prep: true, onDay: true, backup: true }).omit({ fixed: true })).max(40) })).min(1).max(60) }),
+    run(t, i, ctx) {
+      if (i.days.length !== t.days) throw new ActionError('invalid', `這趟是 ${t.days} 天，排了 ${i.days.length} 天`)
+      if (t.plan.some((d) => d.items.some((x) => x.fixed))) throw new ActionError('blocked', '有已經訂好的事，不能整份換掉')
+      for (const d of t.plan) for (const x of d.items) clearItemChecks(t, x.id)
+      t.plan = i.days.map((d) => ({ id: ctx.newId(), kind: d.kind, title: d.title, note: d.note, cost: {}, items: d.items.map((x) => ({ id: ctx.newId(), why: '', cost: {}, prep: [], onDay: [], backup: '', fixed: false, ...x })).sort(byTime) }))
+      touch(t, 'daily')
+      return `排好 ${t.days} 天`
     },
   }),
   'day.add': def({
@@ -494,9 +527,77 @@ export const ACTIONS: Record<string, Action> = {
     title: '回覆提議', level: 'write', roles: PC, input: z.object({ id: z.string(), accept: z.boolean() }),
     run(t, i) { const p = find(t.proposals, i.id, '提議'); p.status = i.accept ? 'accepted' : 'declined'; return `${i.accept ? '採用' : '不採用'}：${p.text}` },
   }),
+  // ── AI 填的草稿 ──
+  'spec.read': def({ title: '每一格要填什麼、現在填了沒', level: 'read', roles: PC, input: z.object({ missing: z.boolean().default(false) }), run: (t, i) => specOf(t, i.missing) }),
+  'trip.read': def({
+    title: '整趟行程的內容', level: 'read', roles: PC, input: none,
+    run: ({ log: _l, invited: _i, replies: _r, votes: _v, ranges: _g, ...t }) => structuredClone(t),
+  }),
+  'draft.submit': def({
+    title: '填好草稿，等人決定', level: 'draft', roles: PC,
+    input: z.object({
+      drafts: z.array(z.object({
+        field: z.string().max(60), title: name, why: text(300).default(''),
+        options: z.array(z.object({ label: name, note: text(200).default(''), calls: z.array(callIn).min(1).max(5), sources: z.array(source).max(5).default([]) })).max(12),
+      })).min(1).max(20),
+    }),
+    run(t, i, ctx) {
+      const fields = fieldsOf(t)
+      for (const d of i.drafts) {
+        const f = fields.find((x) => x.id === d.field), bad = (m: string) => { throw new ActionError('invalid', `「${d.title}」：${m}`) }
+        if (!f) return bad(`沒有「${d.field}」這一格`)
+        for (const o of d.options) {
+          if (f.source && ctx.via === 'ai' && !o.sources.length) bad(`${o.label}沒有附來源`)
+          if (o.sources.some((s) => s.checkedAt > ctx.now().slice(0, 10))) bad('查詢日期在未來')
+          for (const c of o.calls) if (!f.actions.includes(c.name) || (f.fits && !f.fits(c as Call))) bad(`這一格不能用 ${c.name} 這樣填`)
+          // 先試算一次，填不進去的現在就說
+          try { batch(t, o.calls as Call[], { ...ctx, via: 'ai', newId: trial() }) } catch (e) { bad(e instanceof ActionError ? e.message : '內容不對') }
+        }
+        // 同一格只留最新的一份
+        t.drafts = t.drafts.filter((x) => x.field !== d.field)
+        t.drafts.push({ id: ctx.newId(), ...d, options: d.options as Draft['options'], by: ctx.actor.name, at: ctx.now(), seen: t.log.at(-1)?.id ?? '', ...(ctx.via === 'ai' ? {} : { sim: true as const }) })
+      }
+      const ready = i.drafts.filter((d) => d.options.length).length
+      return `AI 填好 ${ready} 項，等你決定${i.drafts.length > ready ? `；${i.drafts.length - ready} 項查不到` : ''}`
+    },
+  }),
+  'draft.accept': def({
+    title: '採用 AI 填的', level: 'human', roles: PC,
+    input: z.object({ picks: z.array(z.object({ id: z.string(), options: z.array(z.number().int().min(0).max(11)).min(1).max(12) })).min(1).max(20), /** 後來有人改過同一處，看過了還是要用 */ sure: z.boolean().default(false) }),
+    run(t, i, ctx) {
+      if (t.settled && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
+      const fields = fieldsOf(t), order = (id: string) => fields.findIndex((f) => f.id === find(t.drafts, id, '草稿').field)
+      const done: string[] = []
+      for (const p of [...i.picks].sort((a, b) => order(a.id) - order(b.id))) {
+        const d = find(t.drafts, p.id, '草稿'), f = fields.find((x) => x.id === d.field)
+        if (!f) throw new ActionError('invalid', `「${d.title}」現在用不到了`)
+        if (!i.sure && draftMoved(t, d)) throw new ActionError('stale', `「${d.title}」填好之後又改過，看一下再採用`)
+        const picked = [...new Set(p.options)].map((n) => d.options[n]).filter((o) => !!o)
+        if (!picked.length || (f.pick === 'one' && picked.length > 1)) throw new ActionError('invalid', '選一個')
+        for (const c of picked.flatMap((o) => o.calls)) {
+          const { a, input } = resolve(c, { ...ctx, via: 'ai' })
+          if (!f.actions.includes(c.name) || a.level !== 'write') throw new ActionError('invalid', '這一格不能這樣填')
+          a.run(t, input, ctx)
+        }
+        const src = picked.flatMap((o) => o.sources)
+        if (src.length) { t.sources[d.field] = [...(f.pick === 'many' ? t.sources[d.field] ?? [] : []), ...src].slice(-30); if (d.field.startsWith('entry:')) { const e = t.entry[d.field.slice(6)]; if (e) e.checkedAt = src.map((s) => s.checkedAt).sort()[0]! } }
+        // 有得選的，把選了什麼、沒選什麼記下來
+        if (f.pick === 'one' && d.options.length > 1) t.decisions.push({ id: ctx.newId(), station: f.station, choice: picked[0]!.label, rejected: d.options.filter((o) => o !== picked[0]).map((o) => o.label).join('、').slice(0, 200), reason: picked[0]!.note || d.why.slice(0, 200), source: src[0]?.url ?? '', at: ctx.now(), by: ctx.actor.name })
+        t.drafts = t.drafts.filter((x) => x.id !== d.id)
+        // 看過並採用，就是這一步好了，不用再按一次
+        if (f.settles && !blockers(t, f.settles).length) t.steps[f.settles] = { status: 'done', by: ctx.actor.name, at: ctx.now() }
+        done.push(d.title)
+      }
+      return `採用：${done.join('、')}`
+    },
+  }),
+  'draft.drop': def({
+    title: '不用 AI 填的', level: 'human', roles: PC, input: z.object({ id: z.string() }),
+    run(t, i) { const d = find(t.drafts, i.id, '草稿'); t.drafts = t.drafts.filter((x) => x !== d); return `不用：${d.title}` },
+  }),
   'trip.rename': def({ title: '改名稱', level: 'write', roles: PC, input: z.object({ name }), run(t, i) { t.name = i.name; return `改名：${i.name}` } }),
   'trip.settle': def({
-    title: '定案', level: 'write', roles: P, input: z.object({ done: z.boolean() }),
+    title: '定案', level: 'human', roles: P, input: z.object({ done: z.boolean() }),
     run(t, i, ctx) {
       if (i.done && !t.plan.length) throw new ActionError('blocked', '先排好每天行程')
       t.settled = i.done ? { by: ctx.actor.name, at: ctx.now() } : null
@@ -574,6 +675,14 @@ export const ACTIONS: Record<string, Action> = {
   'share.preview': def({ title: '做出分享版', level: 'human', roles: P, input: z.object({ cost: z.boolean().default(true) }), run: (t, i) => shareOf(t, i.cost) }),
   'trip.export': def({ title: '匯出整趟行程', level: 'human', roles: P, input: none, run: (t) => structuredClone(t) }),
 }
+/** 試算用的編號，不會存下來。 */
+const trial = () => { let n = 0; return () => `try-${n++}` }
+/** 草稿填好之後，有人改過它要寫的地方。 */
+export const draftMoved = (t: Trip, d: Draft) => d.options.some((o) => o.calls.some((c) => clash(t, c.name, c.input, d.seen, '') !== null))
+/** 採用這個選項真的會改什麼；用不了就是 null。畫面顯示這個，不只看 AI 怎麼說。 */
+export function draftEffect(t: Trip, d: Draft, option: number, ctx: Ctx): string[] | null {
+  try { return batch(t, d.options[option]!.calls, { ...ctx, via: 'ai', newId: trial() }).summaries } catch { return null }
+}
 const stationName = (t: Trip, id: StationId) => templateOf(t.template).stations.find((s) => s.id === id)!.name
 
 export function lastUndoable(t: Trip): LogEntry | undefined {
@@ -620,7 +729,7 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, cares: t.cares ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, cares: t.cares ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
@@ -628,14 +737,13 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wishes: [], cares: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], invited: {}, replies: {}, progress: {}, log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
   return t
 }
 
-export interface Call { name: string; input: unknown }
 function resolve(call: Call, ctx: Ctx) {
   // AI 看不到只限人工的功能，所以回答和「沒有這個功能」一樣
   const a = Object.hasOwn(ACTIONS, call.name) ? ACTIONS[call.name] : undefined
@@ -647,7 +755,7 @@ function resolve(call: Call, ctx: Ctx) {
 }
 function apply(trip: Trip, call: Call, ctx: Ctx): { trip: Trip; result: unknown } {
   const { a, input } = resolve(call, ctx)
-  if (a.level === 'write' && trip.settled && !a.always && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
+  if ((a.level === 'write' || a.level === 'draft') && trip.settled && !a.always && ctx.actor.role !== 'planner') throw new ActionError('forbidden', '已經定案，想改就提議')
   const draft = structuredClone(trip)
   const result = a.run(draft, input, ctx)
   if (a.level === 'read') return { trip, result }
