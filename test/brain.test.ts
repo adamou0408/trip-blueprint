@@ -71,6 +71,10 @@ describe('真的 Claude（假回答）', () => {
     plan = [(p) => ({ ...use('submit_drafts', { drafts: [{ field: JSON.parse(p.messages[0].content.match(/要填的格子：(.*)\n/)[1])[0].id, title: '入境', why: '沒找到', options: [] }] }), usage: { ...msg('x').usage, output_tokens: 200_000 } })]
     expect((await look()).note).toContain('今天的份用完了'); expect((await trip()).drafts).toHaveLength(1); expect(sent).toHaveLength(1)
   })
+  it('丟進來的連結也讀；截圖在手機上看不到，就不去查', async () => {
+    await act('place.choose', { place: 'japan' }); await act('hope.add', { text: 'https://blog.example/trip' }); await act('hope.add', { text: '', shot: 'abc' }); plan = [() => text('好')]
+    const [link, shot] = (await trip()).hopes.map((h: any) => `sort:${h.id}`); await look(link); expect(sent[0].messages[0].content).toContain(`"id":"${link}"`); await look(shot); expect(sent).toHaveLength(1)
+  })
   it('外人和沒有鑰匙的人都不能用', async () => {
     token = 'x'.repeat(40); for (const [k, u] of [['GET', 'ai'], ['POST', 'chat'], ['POST', 'fill']] as const) expect((await call(k, `/api/trips/${id}/${u}`, k === 'POST' ? { text: '嗨' } : undefined)).status).toBe(404)
     expect(sent).toEqual([])

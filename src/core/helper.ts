@@ -3,6 +3,7 @@ import { HOME_PASSPORT, knownEntry } from './entry'
 import { EXAMPLES } from './examples'
 import { placeOf } from './places'
 import { scaffold } from './scaffold'
+import { isSortField } from './sort'
 import { specOf, spotGoal } from './spec'
 import type { Call, Source, Spot, Trip } from './types'
 
@@ -46,7 +47,9 @@ export function fillDrafts(t: Trip): DraftIn[] {
 function near(t: Trip, stops: [string, string, number][]) {
   return t.stops.some((s) => stops.some(([p, name]) => p === s.place && (p === 'taiwan' || p === 'dolomites' || name === s.name || s.name === placeOf(p).name)))
 }
+/** 截圖只在人的手機上，伺服器看不到，不要讓它交「查不到」。 */
+export const onlyShot = (t: Trip, field: string) => field.startsWith('sort:') && !!t.hopes.find((h) => `sort:${h.id}` === field)?.shot
 /** 真的 Claude 可以自己上網查的格子。 */
-export const canLook = (t: Trip) => specOf(t, true).filter((f) => f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))
+export const canLook = (t: Trip) => specOf(t, true).filter((f) => !onlyShot(t, f.id) && f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))
 /** 要真的 AI 才查得到的格子。 */
-export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }
+export const needsReal = (t: Trip) => { const can = new Set(fillDrafts(t).map((d) => d.field)); return specOf(t, true).filter((f) => !isSortField(f.id) && f.who === 'look' && f.state !== 'draft' && f.state !== 'notfound' && !can.has(f.id)).map((f) => f.name) }

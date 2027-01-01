@@ -3,6 +3,7 @@ import { ActionError, confirm, createTrip, draftEffect, execute, oldWish, seenOf
 import { playExample } from '../core/examples'
 import { simulated, talk, type Turn } from '../core/chat'
 import { fillDrafts } from '../core/helper'
+import { sortDrafts } from '../core/sort'
 import { festivalOf, type Festival } from '../core/festivals'
 import { applyHabits, type Habit } from '../core/habits'
 import { addDays } from '../core/road'
@@ -119,6 +120,8 @@ export async function fillAi(t: Trip, field?: string) {
   if (!isReal(brainOf(t))) return askAi(t)
   try { const b = await cloud.lookUp(t.id, field); setBrain(t.id, b); if (b.note) toast(b.note) } catch (e) { sorry(e) }
 }
+/** 丟進來的東西整理成草稿。回傳整理出幾份；真的 AI 一樣從 MCP 交進來。 */
+export const sortAi = (): number => { const drafts = sortDrafts(cur()); return drafts.length && act('draft.submit', { drafts }) ? drafts.length : 0 }
 export const effect = (t: Trip, d: Draft, n: number) => draftEffect(t, d, n, ctx())
 export const query = <T>(t: Trip, name: string, input: unknown = {}) => execute(t, name, input, ctx()).result as T
 /** 有通行碼就建在伺服器，其他旅行留在這支手機。 */

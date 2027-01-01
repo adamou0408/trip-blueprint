@@ -3,6 +3,7 @@ import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaToolUnio
 import { z } from 'zod'
 import { ActionError, ACTIONS, catalog, preview, type Ctx } from '../src/core/actions'
 import type { Brain } from '../src/core/chat'
+import { onlyShot } from '../src/core/helper'
 import type { SpecRow } from '../src/core/spec'
 import type { Call, Trip } from '../src/core/types'
 import { AGE_WORD } from '../src/core/words'
@@ -122,15 +123,15 @@ export async function lookUp(send: Send, read: () => Promise<Desk>, field: strin
   let filled = 0
   for (let round = 0; round < ROUNDS; round++) {
     const { trip, spec, submit } = await read(), { hide, show } = masks(trip)
-    const todo = spec.filter((f) => !tried.has(f.id) && (field ? f.id === field : f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))).slice(0, BATCH)
+    const todo = spec.filter((f) => !tried.has(f.id) && !onlyShot(trip, f.id) && (field ? f.id === field : f.who === 'look' && (f.state === 'empty' || f.state === 'estimate'))).slice(0, BATCH)
     if (!todo.length) break
     for (const f of todo) tried.add(f.id)
     const mine = new Set(todo.map((f) => f.id)), use = new Set(todo.flatMap((f) => f.actions)), seen = new Set<string>(), today = now().toISOString().slice(0, 10)
     const system = `你替「旅行藍圖」上網查資料，把旅行規格裡缺的格子填成草稿。
 ${RULES}
-8. 每一格先把可能的選項都看過，再留下最適合這些人的；最推薦的放第一個，在 note 寫一句理由。
-9. 搜尋字裡不要放同行的人的代號和健康資料。像「長輩#3」的是代號。
-10. 查好就用 submit_drafts 交，可以分好幾次。全部交完就停，不用再總結。`
+9. 每一格先把可能的選項都看過，再留下最適合這些人的；最推薦的放第一個，在 note 寫一句理由。
+10. 搜尋字裡不要放同行的人的代號和健康資料。像「長輩#3」的是代號。
+11. 查好就用 submit_drafts 交，可以分好幾次。全部交完就停，不用再總結。`
     const tools: BetaToolUnion[] = [
       { type: 'web_search_20260318', name: 'web_search', max_uses: 8 },
       // 只能打開搜尋到的和使用者給的網址
