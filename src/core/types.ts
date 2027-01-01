@@ -52,6 +52,10 @@ export interface Offer {
   price: number | null; /** 路上幾分鐘 */ mins: number | null
   refund: 'free' | 'no' | ''; /** 免費取消到哪一天 */ until: string
   note: string; url: string; from: string; to: string; checkedAt: string; by: string
+  /** 怎麼去：ride.ts 的其中一種 */ ride?: string
+  /** AI 看過全部之後推薦的那一個 */ best?: true
+  /** 一句話：推薦的寫為什麼選，其他寫為什麼沒選 */ why?: string
+  /** 硬性不行的原因 */ no?: string
   /** 示範資料，不算查到 */ sim?: true
 }
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
