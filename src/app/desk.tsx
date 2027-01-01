@@ -10,6 +10,7 @@ import { act, askAi, effect } from './store'
 import { AddLine } from './ui'
 
 const icon = (field: string) => ({ where: 'pick', people: 'needs', when: 'daily', move: 'move', stay: 'stay', spots: 'sights', plan: 'daily' }[field] ?? 'pass')
+const isOffer = (d: Draft) => d.field.startsWith('offer:')
 const md = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '' } }
 /** 來源：點得開、看得到是哪個網站、哪天查的。 */
@@ -25,7 +26,9 @@ export function useDesk(trip: Trip, edit: boolean): 'main' | 'side' | null {
 /** 要你決定的：AI 先填好，人看過一次採用。 */
 export function Desk({ trip, go, only }: { trip: Trip; go?: (s: StationId) => void; only?: StationId }) {
   const rows = specOf(trip), here = (id: string) => !only || rows.find((r) => r.id === id)?.station === only
-  const list = trip.drafts.filter((d) => d.options.length && here(d.field)), lost = trip.drafts.filter((d) => !d.options.length && here(d.field) && rows.find((r) => r.id === d.field)?.state === 'notfound')
+  // 交通住宿在自己的畫面一段一段比，這裡只說一聲
+  const trips = only ? 0 : trip.drafts.filter((d) => d.options.length && isOffer(d)).length
+  const list = trip.drafts.filter((d) => d.options.length && !isOffer(d) && here(d.field)), lost = trip.drafts.filter((d) => !d.options.length && !(only && isOffer(d)) && here(d.field) && rows.find((r) => r.id === d.field)?.state === 'notfound')
   const [pick, setPick] = useState<Record<string, number[]>>({})
   const many = (d: Draft) => rows.find((r) => r.id === d.field)?.pick === 'many'
   const moved = (d: Draft) => draftMoved(trip, d)
@@ -35,8 +38,9 @@ export function Desk({ trip, go, only }: { trip: Trip; go?: (s: StationId) => vo
   const picks = list.map((d) => ({ id: d.id, options: chosen(d) })).filter((p) => p.options.length)
   const asks = only ? [] : rows.filter((r) => r.who === 'ask' && r.state === 'empty')
   const can = only ? [] : fillDrafts(trip), real = only ? [] : needsReal(trip)
+  if (only && !list.length && !lost.length) return null
   return <section class="card desk" aria-label="要你決定的">
-    <h2 class="row"><span><Icon n="check" />{list.length ? '要你決定的' : can.length ? 'AI 先做' : 'AI 查過了'}</span>{list.length > 0 && <small>{list.length} 件</small>}</h2>
+    <h2 class="row"><span><Icon n="check" />{list.length || trips ? '要你決定的' : can.length ? 'AI 先做' : 'AI 查過了'}</span>{list.length > 0 && <small>{list.length} 件</small>}</h2>
     {list.map((d) => { const c = chosen(d), single = !many(d) && d.options.length === 1; return <article key={d.id} class={c.length ? 'on' : ''}>
       <header><Icon n={icon(d.field)} size={26} /><b>{d.title}</b>{single && <button role="switch" aria-checked={c.length > 0} aria-label={`採用${d.title}`} onClick={() => put(d, 0)}><span>{c.length ? <Icon n="check" size={18} /> : null}</span></button>}<button aria-label={`不用${d.title}`} onClick={() => act('draft.drop', { id: d.id })}><Icon n="close" size={18} /></button></header>
       {moved(d) && <p class="warn"><Icon n="alert" size={18} />填好之後有人改過，看一下再選</p>}
@@ -45,10 +49,11 @@ export function Desk({ trip, go, only }: { trip: Trip; go?: (s: StationId) => vo
     </article> })}
     {list.length > 0 ? <button class="primary wide big" disabled={!picks.length} onClick={() => { if (act('draft.accept', { picks, sure: picks.some((p) => moved(list.find((d) => d.id === p.id)!)) })) setPick({}) }}><Icon n="check" size={28} />採用{picks.length ? `這 ${picks.length} 件` : '，先選一個'}</button>
       : can.length > 0 && <button class="primary wide big" onClick={() => askAi(trip)}><Icon n="chat" size={28} />AI 先幫我填 {can.length} 件</button>}
-    {!list.length && can.length > 0 && <p class="hint">{can.map((d) => d.title).join('、')}。填好給你看過才算數</p>}
-    {lost.length > 0 && <details class="more lost" open={!list.length && !can.length}><summary><Icon n="alert" size={20} />查不到 {lost.length} 件，沒有亂猜<Icon n="next" size={18} /></summary>{lost.map((d) => <p key={d.id}><b>{d.title}</b><small>{d.why}</small></p>)}</details>}
+    {!list.length && can.length > 0 && <p class="hint">{[...new Set(can.map((d) => (d.field.startsWith('offer:') ? '交通和住宿' : d.title)))].join('、')}。填好給你看過才算數</p>}
+    {trips > 0 && go && <div class="asks"><button onClick={() => go('book')}><Icon n="book" size={20} />交通和住宿<small>{trips} 段有選項可以比</small><Icon n="next" size={18} /></button></div>}
+    {lost.length > 0 && <details class="more lost" open={!list.length && !can.length && !trips}><summary><Icon n="alert" size={20} />查不到 {lost.length} 件，沒有亂猜<Icon n="next" size={18} /></summary>{lost.map((d) => <p key={d.id}><b>{d.title}</b><small>{d.why}</small></p>)}</details>}
     {asks.length > 0 && go && <div class="asks">{asks.map((r) => <button key={r.id} onClick={() => go(r.station)}><Icon n={icon(r.id)} size={20} />{r.name}<small>只有你知道</small><Icon n="next" size={18} /></button>)}</div>}
-    {real.length > 0 && <p class="fine">{real.join('、')}要接上真的 AI 才查得到{list.some((d) => d.sim) && '。上面是模擬的 AI 填的'}</p>}
+    {real.length > 0 && <p class="fine">{[...new Set(real)].join('、')}要接上真的 AI 才查得到{list.some((d) => d.sim) && '。上面是模擬的 AI 填的'}</p>}
   </section>
 }
 function Detail({ trip, d, n }: { trip: Trip; d: Draft; n: number }) {

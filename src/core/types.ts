@@ -43,6 +43,15 @@ export interface Item {
   fixed: boolean
 }
 export interface Day { id: string; kind: DayKind; title: string; note: string; cost: Costs; items: Item[] }
+/** 一段交通或住宿的一個選項。idea 還在比；picked 選了還沒訂；booked 訂好了。訂位代號不存。 */
+export interface Offer {
+  id: string; slot: string; state: 'idea' | 'picked' | 'booked'; title: string
+  /** 全部人的台幣總額；null 是沒查到 */
+  price: number | null; /** 路上幾分鐘 */ mins: number | null
+  refund: 'free' | 'no' | ''; /** 免費取消到哪一天 */ until: string
+  note: string; url: string; from: string; to: string; checkedAt: string; by: string
+  /** 示範資料，不算查到 */ sim?: true
+}
 export interface Deadline { id: string; title: string; date: string; ifMissed: string }
 /** 一則討論：可以針對某一天、某件事或某個景點，大家投票、接著說。 */
 export interface Proposal {
@@ -111,6 +120,8 @@ export interface Trip {
   hopes: Hope[]
   plan: Day[]
   deadlines: Deadline[]
+  /** 交通和住宿的選項 */
+  offers: Offer[]
   proposals: Proposal[]
   /** AI 填好、等人決定的 */
   drafts: Draft[]

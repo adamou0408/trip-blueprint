@@ -85,3 +85,21 @@ describe('地方的事實', () => {
     expect(code(() => submit(pick, [{ ...one, options: [{ ...one.options[0]!, sources: [] }] }]))).toBe('invalid')
   })
 })
+
+describe('AI 查交通住宿', () => {
+  const t = run(base, 'trip.setStart', { start: '2027-04-02' }), stay = specOf(t).find((f) => f.id.startsWith('offer:stay'))!.id, slot = stay.slice(6)
+  const o = (title: string, price: number, x: object = {}) => ({ label: title, calls: [{ name: 'offer.add', input: { slot, title, price, ...x } }], sources: src })
+  it('知道日期就一段一段查；採用一個，其他留著比，價格算進花費，來源跟著走', () => {
+    expect(specOf(t).some((f) => f.id === 'stay')).toBe(false)
+    const d = submit(t, [{ field: stay, title: '住哪裡', options: [o('A', 30000), o('B', 20000)] }]); expect(d.offers).toEqual([])
+    const ok = run(d, 'draft.accept', { picks: [{ id: d.drafts[0]!.id, options: [1] }] })
+    expect(ok.offers.map((x) => [x.title, x.state, x.url])).toEqual([['A', 'idea', src[0]!.url], ['B', 'picked', src[0]!.url]]); expect(ok.costs.stay).toMatchObject({ range: [20000, 20000], status: 'checked' }); expect(state(ok)[stay]).toBe('settled')
+    expect(run(d, 'trip.setStart', { start: '2027-05-01' }).drafts).toEqual([])
+  })
+  it('填錯段、沒附來源不收；示範的採用了也不算查到', () => {
+    expect(code(() => submit(t, [{ field: stay, title: 'x', options: [{ ...o('A', 1), calls: [{ name: 'offer.add', input: { slot: 'go', title: 'A', price: 1 } }] }] }]))).toBe('invalid')
+    expect(code(() => submit(t, [{ field: stay, title: 'x', options: [{ ...o('A', 1), sources: [] }] }]))).toBe('invalid')
+    const d = submit(t, fillDrafts(t), 'screen'), x = d.drafts.find((y) => y.field === stay)!
+    expect(run(d, 'draft.accept', { picks: [{ id: x.id, options: [0] }] }).costs.stay).toEqual(t.costs.stay)
+  })
+})

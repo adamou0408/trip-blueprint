@@ -14,6 +14,7 @@ import { CARE, CARES, isOff, oldCares } from './cares'
 import { review, reviewGaps } from './review'
 import { versus } from './versus'
 import { isWholeCountry } from './cities'
+import { chosenOf, noCodes, OFFER_BASIS, offerCost, slotsOf } from './book'
 import { COST_NAME, WISH_WORD } from './words'
 import { shareOf } from './share'
 import { budget, range, statusOf } from './status'
@@ -90,17 +91,29 @@ function find<T extends { id: string }>(list: T[], id: string, what: string): T 
 function touch(trip: Trip, from: StationId) {
   for (const s of STATIONS.slice(STATIONS.indexOf(from))) if (trip.steps[s].status === 'done') trip.steps[s] = { status: 'recheck' }
   for (const r of Object.values(trip.replies)) r.stale = true
+  // 日期、路線、人數變了，照舊條件查的班次和住宿不能再採用
+  if (from === 'pick' || from === 'route') trip.drafts = trip.drafts.filter((d) => !d.field.startsWith('offer:'))
 }
 /** 還沒查價的項目依最新條件重算；查過或訂好的不動。 */
 function reestimate(trip: Trip) {
   const est = trip.stops.length ? estimate(legsOf(trip), trip.members, trip.kidShare) : null
   for (const k of costKey.options) {
-    if (trip.costs[k] && trip.costs[k].status !== 'estimate') continue
-    const r = est?.[k]
+    if (trip.costs[k] && trip.costs[k].status !== 'estimate' && trip.costs[k].basis !== OFFER_BASIS) continue
+    const r = est?.[k], got = offerCost(trip, k, r)
+    if (got) { trip.costs[k] = { ...got, checkedAt: trip.offers.map((o) => o.checkedAt).sort().at(-1) ?? '' }; continue }
     if (r) trip.costs[k] = { range: r, status: 'estimate', basis: PLACES_BASIS, source: '', checkedAt: PLACES_CHECKED_AT }
     else delete trip.costs[k]
   }
 }
+function slotOf(t: Trip, id: string) { const s = slotsOf(t).find((x) => x.id === id); if (!s) throw new ActionError('invalid', '路線裡沒有這一段了'); return s }
+/** 一段只選一個；訂好的不會被默默換掉。 */
+function unpick(t: Trip, slot: string) {
+  const o = chosenOf(t, slot)
+  if (o?.state === 'booked') throw new ActionError('blocked', '這一段已經訂好了，先拿掉再換')
+  if (o) o.state = 'idea'
+}
+/** 分段選了，就用分段的價格算，不再用以前手填的總額。 */
+function recost(t: Trip, k: 'move' | 'stay') { if (offerCost(t, k, undefined) || t.costs[k]?.basis === OFFER_BASIS) delete t.costs[k]; reestimate(t) }
 /** 長輩和小孩常見的需求先猜一個，畫面會標明是猜的。過敏和用藥不猜。 */
 const GUESS: Record<Age, { needs: string[]; guessed?: string[] }> = { adult: { needs: [] }, elder: { needs: ['走不久'], guessed: ['走不久'] }, kid: { needs: ['要午睡'], guessed: ['要午睡'] } }
 function resize(trip: Trip, want: { adult: number; elder: number; kid: number }, ctx: Ctx) {
@@ -332,7 +345,7 @@ export const ACTIONS: Record<string, Action> = {
   }),
 
   // ── 日期與路線 ──
-  'trip.setStart': def({ title: '出發日', level: 'write', roles: PC, input: z.object({ start: date }), run(t, i) { t.start = i.start; touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
+  'trip.setStart': def({ title: '出發日', level: 'write', roles: PC, input: z.object({ start: date }), run(t, i) { t.start = i.start; reestimate(t); touch(t, 'route'); return i.start ? `${i.start} 出發` : '日期未定' } }),
   'stops.set': def({
     title: '住哪裡、各幾晚', level: 'write', roles: PC, whole: () => ['stops', 'days'],
     input: z.object({ stops: z.array(z.object({ id: z.string().optional(), place: placeId, name, nights: z.number().int().min(0).max(60), /** 緯度、經度，地圖連線用 */ at: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional() })).min(1).max(20) }),
@@ -391,6 +404,57 @@ export const ACTIONS: Record<string, Action> = {
   'trip.setPassport': def({
     title: '拿哪一國的護照', level: 'write', roles: PC, input: z.object({ passport: text(30).min(1) }),
     run(t, i) { if (i.passport !== t.passport) { t.passport = i.passport; t.entry = {}; t.drafts = t.drafts.filter((d) => !d.field.startsWith('entry:')); touch(t, 'needs') } return `${i.passport}護照` },
+  }),
+  'offer.add': def({
+    title: '記下一個交通或住宿選項', level: 'write', roles: PC,
+    input: z.object({ slot: z.string().max(60), title: name, price: money.nullable().default(null), mins: z.number().int().min(0).max(6000).nullable().default(null), refund: z.enum(['free', 'no', '']).default(''), until: date.default(''), note: text(120).default(''), url: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]).default(''), pick: z.boolean().default(false), sim: z.literal(true).optional() }),
+    run(t, { pick, ...i }, ctx) {
+      const s = slotsOf(t).find((x) => x.id === i.slot)
+      if (!s) throw new ActionError('invalid', '路線裡沒有這一段')
+      if (pick) unpick(t, s.id)
+      if (t.offers.filter((o) => o.slot === s.id).length >= 12) throw new ActionError('invalid', '這一段最多比 12 個')
+      const old = t.offers.findIndex((o) => o.slot === s.id && o.state === 'idea' && o.title === i.title)
+      if (old >= 0) t.offers.splice(old, 1)
+      t.offers.push({ id: ctx.newId(), ...i, title: noCodes(i.title), note: noCodes(i.note), state: pick ? 'picked' : 'idea', from: s.from, to: s.to, checkedAt: ctx.now().slice(0, 10), by: ctx.actor.name })
+      if (pick) recost(t, s.kind)
+      return `${s.name}：${pick ? '選' : '多一個選項，'}${noCodes(i.title)}${i.price === null ? '' : ` ${i.price.toLocaleString('en-US')} 元`}`
+    },
+  }),
+  'offer.pick': def({
+    title: '選這個交通或住宿', level: 'write', roles: PC, input: z.object({ id: z.string() }),
+    run(t, i, ctx) {
+      const o = find(t.offers, i.id, '選項'), s = slotOf(t, o.slot)
+      if (o.from !== s.from || o.to !== s.to) throw new ActionError('stale', '日期改過，這個要重查')
+      unpick(t, s.id); o.state = 'picked'; recost(t, s.kind)
+      const rest = t.offers.filter((x) => x.slot === s.id && x !== o).map((x) => x.title).join('、').slice(0, 200)
+      if (rest) t.decisions.push({ id: ctx.newId(), station: 'book', choice: o.title, rejected: rest, reason: o.note, source: o.url, at: ctx.now(), by: ctx.actor.name })
+      return `${s.name}：選${o.title}`
+    },
+  }),
+  'offer.book': def({
+    title: '訂好了，記下來', level: 'write', roles: PC,
+    input: z.object({ id: z.string(), price: money, refund: z.enum(['free', 'no', '']).default(''), until: date.default('') }),
+    run(t, i, ctx) {
+      const o = find(t.offers, i.id, '選項'), s = slotOf(t, o.slot), was = chosenOf(t, s.id)
+      if (was && was !== o) { if (was.state === 'booked') throw new ActionError('blocked', '這一段已經訂好了，先拿掉再換'); was.state = 'idea' }
+      Object.assign(o, { state: 'booked', price: i.price, refund: i.refund, until: i.refund === 'free' ? i.until : '', from: s.from, to: s.to, checkedAt: ctx.now().slice(0, 10) })
+      // 人自己填的金額，就不是示範了
+      delete o.sim
+      t.deadlines = t.deadlines.filter((d) => d.id !== `d-${o.id}`)
+      if (o.until) { t.deadlines.push({ id: `d-${o.id}`, title: `${s.name.slice(0, 30)}免費取消`, date: o.until, ifMissed: '要付取消費' }); t.deadlines.sort((a, b) => a.date.localeCompare(b.date)) }
+      recost(t, s.kind)
+      if (t.steps.ready.status === 'done') t.steps.ready = { status: 'recheck' }
+      return `訂好了：${s.name}，${o.title} ${i.price.toLocaleString('en-US')} 元`
+    },
+  }),
+  'offer.drop': def({
+    title: '拿掉一個交通或住宿', level: 'write', roles: PC, input: z.object({ id: z.string() }),
+    run(t, i) {
+      const o = find(t.offers, i.id, '選項'), s = slotsOf(t).find((x) => x.id === o.slot)
+      t.offers = t.offers.filter((x) => x !== o); t.deadlines = t.deadlines.filter((d) => d.id !== `d-${o.id}`)
+      if (o.state !== 'idea') { if (s) recost(t, s.kind); else reestimate(t) }
+      return `拿掉：${o.title}`
+    },
   }),
   'deadline.add': def({
     title: '加一個期限', level: 'write', roles: PC, input: z.object({ title: name, date: z.iso.date(), ifMissed: text().default('') }),
@@ -631,7 +695,10 @@ export const ACTIONS: Record<string, Action> = {
         if (!i.sure && draftMoved(t, d)) throw new ActionError('stale', `「${d.title}」填好之後又改過，看一下再採用`)
         const picked = [...new Set(p.options)].map((n) => d.options[n]).filter((o) => !!o)
         if (!picked.length || (f.pick === 'one' && picked.length > 1)) throw new ActionError('invalid', '選一個')
-        for (const o of picked) for (const c of o.calls) {
+        // 交通住宿沒選的也留著比，之後想換不用重查
+        const keep = d.field.startsWith('offer:') ? d.options.filter((o) => !picked.includes(o)) : []
+        for (const o of [...keep, ...picked]) for (const call of o.calls) {
+          const c = d.field.startsWith('offer:') ? { ...call, input: { ...(call.input as object), pick: picked.includes(o), url: (call.input as { url?: string }).url || (o.sources[0]?.url ?? ''), ...(d.sim ? { sim: true } : {}) } } : call
           const { a, input } = resolve(c, { ...ctx, via: 'ai' })
           if (!f.actions.includes(c.name) || a.level !== 'write') throw new ActionError('invalid', '這一格不能這樣填')
           a.run(t, input, ctx)
@@ -787,7 +854,7 @@ export function blockers(t: Trip, s: StationId): string[] {
 /** 以前只能選一種 */
 export const oldWish = (x: object): Wish[] => { const w = (x as { wish?: Wish }).wish; return w ? [w] : [] }
 /** 舊的存檔補上後來才有的欄位。 */
-export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, passport: t.passport ?? HOME_PASSPORT })
+export const upgrade = (t: Trip): Trip => ({ ...t, wishes: t.wishes ?? oldWish(t), hopes: t.hopes ?? [], invited: t.invited ?? {}, replies: t.replies ?? {}, progress: t.progress ?? {}, watch: t.watch ?? oldCares(t), facts: t.facts ?? {}, maxHours: t.maxHours ?? null, month: t.month ?? null, kidShare: t.kidShare ?? {}, settled: t.settled ?? null, drafts: t.drafts ?? [], sources: t.sources ?? {}, entry: t.entry ?? {}, offers: t.offers ?? [], passport: t.passport ?? HOME_PASSPORT })
 
 export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx, summary = '開始規劃'): Trip {
   const at = ctx.now()
@@ -795,7 +862,7 @@ export function createTrip(input: { name?: string; example?: boolean }, ctx: Ctx
     id: ctx.newId(), name: input.name?.trim() || '新旅行', example: !!input.example, template: LATEST_TEMPLATE, version: 1,
     members: [], days: 5, wishes: [], watch: {}, facts: {}, maxHours: null, month: null, kidShare: {}, settled: null, start: '', cap: null, groups: [], shortlist: [], votes: {}, stops: [], costs: {}, ranges: [],
     steps: Object.fromEntries(STATIONS.map((s) => [s, { status: 'todo' }])) as Trip['steps'],
-    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
+    checks: {}, decisions: [], spots: [], hopes: [], plan: [], deadlines: [], offers: [], proposals: [], drafts: [], sources: {}, entry: {}, passport: HOME_PASSPORT, invited: {}, replies: {}, progress: {}, log: [],
   }
   resize(t, { adult: 2, elder: 0, kid: 0 }, ctx)
   t.log.push({ id: ctx.newId(), at, by: ctx.actor.name, who: ctx.actor.id, role: ctx.actor.role, via: ctx.via, action: 'trip.create', summary, changes: [] })
