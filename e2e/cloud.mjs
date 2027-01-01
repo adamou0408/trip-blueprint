@@ -62,8 +62,7 @@ try {
   // 分享：別人打開、複製成自己的；分享的人看得到次數
   await page.evaluate(() => 0); await tab('規劃')
   const base = await row(); const plan = [{ id: 'd1', kind: 'main', title: '看海', note: '', cost: {}, items: [] }]
-  await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...base, version: undefined, plan, stops: [{ id: 's', place: 'taiwan', name: '花蓮', nights: 6 }] })])
-  await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
+  await m.sql('UPDATE trips SET data = $1, version = version + 1', [JSON.stringify({ ...base, version: undefined, plan, stops: [{ id: 's', place: 'taiwan', name: '花蓮', nights: 6 }] })])
   await page.reload(); await tab('分享'); await btn('傳連結給別人').click(); const pub = await link()
   const other = await phone(pub); await other.getByText('花蓮', { exact: true }).waitFor(); await other.getByRole('button', { name: '用這個當我的行程' }).click(); await other.getByText('參考「').waitFor()
   await page.reload(); await tab('分享'); await page.getByText('個人拿去用了').waitFor(); if (SHOTS) await page.screenshot({ path: `${SHOTS}/分享頁真.png` })
@@ -77,9 +76,8 @@ try {
   await pc.locator('.fold > summary', { hasText: '接上我電腦的 Claude' }).click(); await pc.getByRole('button', { name: '做一把鑰匙' }).click(); await pc.getByLabel('連接指令').waitFor(); if (SHOTS) await pc.screenshot({ path: `${SHOTS}/電腦.png` })
   await page.reload(); await page.locator('.fold > summary', { hasText: '手機和電腦看同一批' }).click(); await btn('手機掉了，登出其他裝置').click(); await btn('真的登出其他裝置和 Claude').click(); await page.getByText('都登出了').waitFor()
   await pc.reload(); await pc.getByText('這台已經登出').waitFor(); await page.locator('.tile button').first().click()
-  // 別處改過，重新打開會更新
-  const t = await row(); await m.sql('UPDATE trips SET data = $1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
-  await page.evaluate(() => { const k = 'trip-blueprint:v1', d = JSON.parse(localStorage.getItem(k)); d.trips[0].version = 0; localStorage.setItem(k, JSON.stringify(d)) })
+  // 別處改過，重新打開會更新；版本在資料庫加一，還在路上的舊回應才不會蓋掉
+  const t = await row(); await m.sql('UPDATE trips SET data = $1, version = version + 1', [JSON.stringify({ ...t, version: undefined, name: '別處改的名字' })])
   await page.reload(); await page.waitForFunction(() => document.querySelector('.title')?.value === '別處改的名字')
   await page.locator('.fold > summary', { hasText: '更多' }).click(); await btn('刪除').click(); await btn('真的刪除').click(); await until(async () => !await row(), '沒有從伺服器刪掉')
   console.log('伺服器版：存檔、斷網補送、家人連結、分享連結、兩台同一批、更新、刪除都通過')
